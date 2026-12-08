@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CommentLayer for Slack</title>
+<meta name="description" content="Connect a CommentLayer review layer to a Slack channel: assigned notes post there with a Resolve button, and /commentlayer lists your open notes.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Sofia+Sans:wght@700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header class="site-top"><div class="site-top-inner"><a class="site-logo" href="https://summitml.com" aria-label="Summit ML"><img src="/summitml.svg" alt="Summit ML" width="182" height="22"></a></div></header>
+
+<main class="doc">
+  <div class="doc-brand"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><rect x="8" y="28" width="48" height="28" rx="8" fill="#2a2529" stroke="#f0efeb" stroke-opacity=".4" stroke-width="4"/><rect x="8" y="10" width="48" height="28" rx="8" fill="#1f1c1f" stroke="#f0efeb" stroke-width="4"/><circle cx="44" cy="18" r="11" fill="#c94a8f"/></svg><div>comment<span>Layer</span></div></div>
+
+  <p class="doc-kicker">CommentLayer for Slack</p>
+  <h1>Review notes, sent to the people who need to act on them</h1>
+  <p>CommentLayer puts review notes on the web page itself: click the thing that should change and say what's wrong. The Slack app connects a review layer to one channel, so a note assigned with <code>@name</code> reaches that person where they already work.</p>
+
+  <div class="doc-card">
+    <p><b>What it does.</b> Each assigned note posts to your channel with a button to open the page at the pin and a button to mark it resolved. The person assigned gets a direct message. <code>/commentlayer</code> lists the notes that are open for you. The app is free and needs no CommentLayer account.</p>
+  </div>
+
+  <h2>Add it to Slack</h2>
+  <p>The app is added from inside a review layer, so Slack knows which layer to connect. It takes about a minute.</p>
+  <ol>
+    <li><a href="/install">Install the CommentLayer extension</a> for Chrome, or open a layer you already have.</li>
+    <li>Click the toolbar icon on the site you are reviewing and create a layer. No sign-in is needed.</li>
+    <li>Open <b>All comments</b>, then <b>Send review</b>, then <b>Add to Slack</b>.</li>
+    <li>Slack asks which channel to post to. Pick one and press <b>Allow</b>.</li>
+  </ol>
+  <p>The app posts a short welcome message in that channel and is ready. Only the person who created the layer can connect it. For a private channel, also type <code>/invite @CommentLayer</code> there so messages can update when a note is resolved.</p>
+
+  <h2>Using it</h2>
+  <ul>
+    <li><b>Assign a note.</b> Type <code>@jake</code> in a note. The channel gets a message with the note, the page it is on, <b>Open the page</b> and <b>Mark resolved</b>.</li>
+    <li><b>Say which name is yours.</b> The first time you type <code>/commentlayer</code>, pick the name people use for you. After that the bot messages you directly when a note is yours.</li>
+    <li><b>See your list.</b> <code>/commentlayer</code> shows your open notes in the current round, across the layers your workspace has connected.</li>
+    <li><b>Resolve from Slack.</b> <b>Mark resolved</b> closes the note for everyone, and <b>Reopen</b> undoes it. Notes resolved in CommentLayer update in Slack too.</li>
+    <li><b>Other commands.</b> <code>/commentlayer layers</code>, <code>who</code>, <code>iam name</code>, <code>link name @person</code>, <code>unlink name</code> and <code>help</code>.</li>
+  </ul>
+
+  <h2>What the app can do in your workspace</h2>
+  <ul>
+    <li>Post to the one channel you pick when you add it.</li>
+    <li>Join that channel, if it is public, so its own messages can update when a note is resolved.</li>
+    <li>Send direct messages as the bot to people who said which name is theirs.</li>
+    <li>Answer the <code>/commentlayer</code> command.</li>
+  </ul>
+  <p>It does not read messages, channels, files or your member list. The <a href="/privacy">privacy policy</a> says what is stored and for how long.</p>
+
+  <h2>Removing it</h2>
+  <p>In CommentLayer, open <b>Send review</b> and choose <b>Disconnect Slack</b> to stop one layer posting. To remove the app from the workspace, use Slack's app settings; CommentLayer then forgets the workspace's connection and name links.</p>
+
+  <h2>Help</h2>
+  <p>Tell us what is broken, confusing or missing with the <a href="/feedback?from=slack">feedback form</a>, open an issue on <a href="https://github.com/summit-ml/commentlayer/issues">GitHub</a>, or write to <a href="mailto:hello@summitml.com">hello@summitml.com</a>. No account is needed for any of them.</p>
+
+</main>
+
+<footer class="site-end"><div class="site-end-inner">
+  <a href="https://summitml.com">Built by Summit ML</a>
+  <a href="https://summitml.com/products/open-source">Our open source products</a>
+  <a href="https://github.com/summit-ml/commentlayer">GitHub</a>
+  <a href="/join">Join a layer</a>
+</div></footer>
+</body>
+</html>

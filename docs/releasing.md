@@ -63,6 +63,21 @@ Workspaces can restrict installs to admins, require admin approval, or allow onl
 apps. People there see Slack's own request-approval screen; nothing in CommentLayer changes that.
 Slack recommends a Marketplace listing for apps distributed commercially.
 
+### Slack Marketplace listing
+
+Optional; it lists the app in Slack's directory and removes the "App not approved by Slack" notice
+on the install screen. The listing is filled in under Submit to Slack Marketplace in the app's
+settings:
+
+- **Short description** (10 words or fewer) and **long description**: `display_information` in
+  `slack/manifest.json`. Keep the two in step.
+- **Images:** `brand/slack/slack-*-1600x1000.png`, rendered from `brand/slack/images.html`.
+- **Installation landing page:** `https://commentlayer.summitml.com/slack` (`worker/pages/slack.html`).
+  The install starts inside a layer, so the page gives instructions, not an Add to Slack button.
+- **Privacy policy:** `https://commentlayer.summitml.com/privacy`. **Support:** the feedback form at
+  `https://commentlayer.summitml.com/feedback`, which needs no account.
+- Category Developer Tools (plus Design and Productivity), English, free.
+
 ## Feedback form
 
 `/feedback` is a short form (message, optional email) that posts to a Slack channel of ours. It is

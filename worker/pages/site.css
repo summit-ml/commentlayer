@@ -39,7 +39,7 @@ body { margin: 0; background: #151315; color: var(--hn-ink); font-family: var(--
 .doc h2 { margin: 44px 0 10px; font-family: var(--font-header); font-weight: 700; font-size: 1.45rem; line-height: 1.15; letter-spacing: -0.015em; }
 .doc p, .doc li { color: var(--hn-ink-soft); line-height: 1.6; }
 .doc p { margin: 0 0 14px; }
-.doc ul { margin: 0 0 14px; padding-left: 22px; }
+.doc ul, .doc ol { margin: 0 0 14px; padding-left: 22px; }
 .doc li { margin-bottom: 6px; }
 .doc b { color: var(--hn-ink); font-weight: 600; }
 .doc a { color: var(--hn-ink); text-decoration: underline; text-decoration-color: var(--hn-magenta-soft); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
