@@ -25,7 +25,28 @@ export type Comment = {
   owner: string;
   /** Vote → hashed owner tokens of the people who cast it. Only counts ever leave the store. */
   reactions?: Record<string, string[]>;
+  /** Who the note is for: lowercase handles such as "jake" or "design". Writing `@jake` in the text assigns it. */
+  assignees?: string[];
 };
+
+export const MAX_ASSIGNEES = 10;
+const HANDLE = /^[a-z0-9][a-z0-9_-]{0,29}$/;
+// An @ that follows a letter, digit or address character is part of an email address or a URL, not a mention.
+const MENTION = /(^|[^A-Za-z0-9._%+\/-])@([A-Za-z0-9][A-Za-z0-9_-]{0,29})(?![A-Za-z0-9_-])/g;
+
+/** "@Jake" becomes "jake". Anything that isn't a handle (letters, digits, dash, underscore; 30 at most) becomes "". */
+export function normalizeHandle(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const h = v.trim().replace(/^@/, "").toLowerCase();
+  return HANDLE.test(h) ? h : "";
+}
+
+/** The handles mentioned in a note's text, in the order they first appear. */
+export function handlesIn(text: string): string[] {
+  return [...new Set(Array.from(text.matchAll(MENTION), (m) => m[2].toLowerCase()))];
+}
+
+const handleList = (...lists: unknown[]) => [...new Set(lists.flatMap((l) => (Array.isArray(l) ? l : [])).map(normalizeHandle).filter(Boolean))].slice(0, MAX_ASSIGNEES);
 
 export const VOTES = ["up", "down"] as const;
 
@@ -65,7 +86,12 @@ export async function sha256(input: string): Promise<string> {
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.length <= max ? v.trim() : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+// A spreadsheet reads a cell that starts with = + - or @ as a formula, and a note often starts with @name.
+// A leading apostrophe makes it plain text there; other readers see one extra character.
+const csvCell = (v: unknown) => {
+  const text = String(v ?? "");
+  return `"${(typeof v === "string" && /^[=+\-@\t\r]/.test(text) ? "'" + text : text).replace(/"/g, '""')}"`;
+};
 
 export type StoreError = { error: string; status: number };
 export const isStoreError = (r: unknown): r is StoreError => !!r && typeof r === "object" && "error" in (r as object);
@@ -126,6 +152,7 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
     updatedAt: c.updatedAt,
     resolved: !!c.resolved,
     version: c.version,
+    assignees: c.assignees ?? [],
     mine: admin || (!!tokenHash && c.owner === tokenHash),
     votes: { up: (c.reactions?.up ?? []).length, down: (c.reactions?.down ?? []).length },
     myVote: (VOTES as readonly string[]).find((v) => !!tokenHash && (c.reactions?.[v] ?? []).includes(tokenHash)) ?? null,
@@ -133,15 +160,17 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
 
   return {
     isAdmin,
-    list(opts: { page?: string | null; version?: string | null; tokenHash: string | null; admin: string | null }) {
+    list(opts: { page?: string | null; version?: string | null; assignee?: string | null; tokenHash: string | null; admin: string | null }) {
       let list = opts.page ? comments.filter((c) => c.page === opts.page) : comments;
       if (opts.version) list = list.filter((c) => c.version === opts.version);
+      const assignee = normalizeHandle(opts.assignee);
+      if (assignee) list = list.filter((c) => (c.assignees ?? []).includes(assignee));
       return list.map((c) => pub(c, opts.tokenHash, isAdmin(opts.admin)));
     },
     csv() {
       const label = (id: string) => versions.find((v) => v.id === id)?.label ?? id;
-      const rows: unknown[][] = [["id", "round", "page", "author", "createdAt", "updatedAt", "resolved", "text", "element", "snippet", "selector", "x", "y", "viewport"]];
-      comments.forEach((c) => rows.push([c.id, label(c.version), c.page, c.author, c.createdAt, c.updatedAt ?? "", c.resolved ? "yes" : "no", c.text, c.tag ?? "", c.snippet ?? "", c.selector, c.x, c.y, c.vw && c.vh ? `${c.vw}x${c.vh}` : ""]));
+      const rows: unknown[][] = [["id", "round", "page", "author", "createdAt", "updatedAt", "resolved", "text", "element", "snippet", "selector", "x", "y", "viewport", "assignees"]];
+      comments.forEach((c) => rows.push([c.id, label(c.version), c.page, c.author, c.createdAt, c.updatedAt ?? "", c.resolved ? "yes" : "no", c.text, c.tag ?? "", c.snippet ?? "", c.selector, c.x, c.y, c.vw && c.vh ? `${c.vw}x${c.vh}` : "", (c.assignees ?? []).join(", ")]));
       return rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
     },
     versions() {
@@ -177,7 +206,7 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
       const y = num(body.y);
       if (!tokenHash || !page || !selector || !author || !text || x === null || y === null) return { error: "Missing or invalid fields.", status: 400 } as StoreError;
       const now = new Date().toISOString();
-      const c: Comment = { id: crypto.randomUUID(), page, selector, x, y, px: num(body.px), py: num(body.py), tag: str(body.tag, 40), snippet: str(body.snippet, 160), vw: num(body.vw), vh: num(body.vh), author, text, createdAt: now, updatedAt: null, resolved: false, version: current().id, owner: tokenHash };
+      const c: Comment = { id: crypto.randomUUID(), page, selector, x, y, px: num(body.px), py: num(body.py), tag: str(body.tag, 40), snippet: str(body.snippet, 160), vw: num(body.vw), vh: num(body.vh), author, text, createdAt: now, updatedAt: null, resolved: false, version: current().id, owner: tokenHash, assignees: handleList(body.assignees, handlesIn(text)) };
       comments.push(c);
       await save();
       return pub(c, tokenHash);
@@ -191,6 +220,13 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
         if (!text) return { error: "Comment text is required.", status: 400 } as StoreError;
         c.text = text;
         c.updatedAt = new Date().toISOString();
+        // A mention added in an edit assigns; taking one out of the text does not unassign, the chip does that.
+        if (body.assignees === undefined) c.assignees = handleList(c.assignees, handlesIn(text));
+      }
+      // Like resolving, assigning is open to everyone on the layer.
+      if (body.assignees !== undefined) {
+        if (!Array.isArray(body.assignees)) return { error: "Assignees must be a list of handles.", status: 400 } as StoreError;
+        c.assignees = handleList(body.assignees, body.text !== undefined ? handlesIn(c.text) : []);
       }
       if (body.resolved !== undefined) c.resolved = !!body.resolved;
       await save();
@@ -277,7 +313,7 @@ export function createHandler(getStore: () => CommentStore | Promise<CommentStor
       }
     }
     if (head === "comments") {
-      if (req.method === "GET" && !id) return json(store.list({ page: url.searchParams.get("page"), version: url.searchParams.get("version"), tokenHash, admin }));
+      if (req.method === "GET" && !id) return json(store.list({ page: url.searchParams.get("page"), version: url.searchParams.get("version"), assignee: url.searchParams.get("assignee"), tokenHash, admin }));
       if (req.method === "POST" && !id) {
         const r = await store.create(await body(), tokenHash);
         return isStoreError(r) ? json({ error: r.error }, r.status) : json(r, 201);

@@ -4,7 +4,7 @@ let state = { layers: [], activeLayer: '' };
 
 const toast = text => { const t = $('toast'); t.textContent = text; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2200); };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const JOIN_URL = 'https://commentlayer.summitml.com/join';
+let JOIN_URL = 'https://commentlayer.summitml.com/join';
 const inviteFor = l => l.type === 'hosted'
   ? `${JOIN_URL}#layer=${encodeURIComponent(l.layerId)}&key=${encodeURIComponent(l.key)}&name=${encodeURIComponent(l.name)}`
   : `${JOIN_URL}#sheet=${encodeURIComponent(l.spreadsheetId)}&name=${encodeURIComponent(l.name)}`;
@@ -14,7 +14,7 @@ function render() {
   if (!state.layers.length) { root.innerHTML = '<p class="empty">No layers yet. Create one below.</p>'; return; }
   root.innerHTML = state.layers.map(l => {
     const sites = Object.keys(l.sites);
-    const where = l.type === 'hosted' ? `Hosted · kept ${l.ttlDays || 30} days after the last change${l.adminKey ? ' · you are the admin' : ''}` : l.type === 'sheet' ? `Google Sheet · <a href="${esc(l.url)}" target="_blank" rel="noopener">open</a>` : `Backend · ${esc(l.api)}`;
+    const where = l.type === 'hosted' ? `Hosted · kept ${l.ttlDays || 30} days after the last change${l.adminKey ? ' · you are the admin' : ''}${l.handle ? ' · you are @' + esc(l.handle) : ''}` : l.type === 'sheet' ? `Google Sheet · <a href="${esc(l.url)}" target="_blank" rel="noopener">open</a>` : `Backend · ${esc(l.api)}`;
     return `<div class="card layer" data-id="${esc(l.id)}">
       <div><b>${esc(l.name)}</b><div class="meta">${where}</div></div>
       <div class="actions">
@@ -30,6 +30,7 @@ function render() {
 async function load() {
   const r = await send({ type: 'layers' });
   state = { layers: r.layers || [], activeLayer: r.activeLayer || '' };
+  if (r.joinUrl) JOIN_URL = r.joinUrl;
   render();
   const s = await chrome.storage.local.get(['cl-name', 'cl-admin', 'cl-theme']);
   $('name').value = r.name || s['cl-name'] || '';
@@ -85,8 +86,12 @@ $('join-link').addEventListener('click', async () => {
   try { hash = new URL(raw).hash; } catch { hash = raw.startsWith('#') ? raw : ''; }
   const p = new URLSearchParams(hash.replace(/^#/, ''));
   const name = p.get('name') || '';
-  const msg = p.get('layer') && p.get('key') ? { type: 'joinHosted', layerId: p.get('layer'), key: p.get('key'), name }
-    : p.get('api') ? { type: 'addBackend', api: p.get('api'), name }
+  // A personal link also carries who it is for and the page it opens.
+  const as = p.get('as') || '';
+  let site = '';
+  try { const to = new URL(p.get('to') || ''); if (/^https?:$/.test(to.protocol)) site = to.host; } catch {}
+  const msg = p.get('layer') && p.get('key') ? { type: 'joinHosted', layerId: p.get('layer'), key: p.get('key'), name, as, site }
+    : p.get('api') ? { type: 'addBackend', api: p.get('api'), name, as, site }
     : p.get('sheet') ? { type: 'openSheet', link: p.get('sheet'), name }
     : null;
   if (!msg) { toast("That doesn't look like a CommentLayer invite link."); return; }

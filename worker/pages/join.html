@@ -69,6 +69,8 @@
       <div id="has-invite" hidden>
         <h1 class="clj-h1">You're invited to <em id="invite-name"></em>.</h1>
         <p class="clj-p">A private review layer: drop pins on the site, leave notes, and only the people with this link see them. Nothing is posted publicly, and the site itself doesn't change.</p>
+        <p class="clj-as" id="invite-note" hidden>This link opens one note on <b id="invite-site"></b>, pinned where it was left.</p>
+        <p class="clj-as" id="invite-as" hidden>This link is for <b id="invite-handle"></b>. Notes assigned to that name are listed first when you open the layer.</p>
 
         <p class="clj-status" id="st-checking"><span class="clj-spin"></span> Checking for the extension…</p>
         <div class="clj-ready" id="st-ready" hidden>
@@ -79,11 +81,15 @@
 
         <div class="clj-ok" id="st-joined" hidden>
           <b>You're in.</b>
-          <ol>
+          <ol id="joined-steps">
             <li>Go to the site you're reviewing.</li>
             <li>Click the CommentLayer icon in your toolbar. The pill appears bottom-right.</li>
             <li>Flip the switch and click anything to leave a note.</li>
           </ol>
+          <div id="joined-open" hidden>
+            <p>CommentLayer is on for <span id="joined-site"></span>. Your notes open in a list on the right.</p>
+            <a class="hn-btn hn-btn-primary" id="open-notes" rel="noopener">Open your notes <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+          </div>
         </div>
 
         <div class="clj-fail" id="st-failed" hidden>
@@ -100,11 +106,14 @@
               <small>Free and open source. Chrome for now.</small>
             </li>
             <li>
-              <b>Come back to this link.</b> It will pick up where you left off.
+              <b id="install-back">Come back to this link.</b> <span id="install-then">It will pick up where you left off.</span>
             </li>
           </ol>
           <p class="clj-fallback"><span id="installed-help"></span><code id="installed-code" hidden></code></p>
         </div>
+
+        <p class="clj-alt" id="list-alt" hidden>Can't install an extension here? <a id="list-link">Read the notes as a plain list</a>. It works on a phone too.</p>
+        <p class="clj-status" id="st-opening" hidden><span class="clj-spin"></span> Opening the note…</p>
       </div>
 
       <p class="clj-foot">
@@ -219,11 +228,20 @@
     const name = (hash.get('name') || '').slice(0, 80);
     const layerId = hash.get('layer') || '';
     const key = hash.get('key') || '';
-    if (/^[A-Za-z0-9_-]{6,40}$/.test(layerId) && key) return { kind: 'hosted', layerId, key, api: '', name };
+    // A personal link adds who it is for and the page it opens. Both are optional and checked before use.
+    const who = (hash.get('as') || '').replace(/^@/, '').toLowerCase();
+    const as = /^[a-z0-9][a-z0-9_-]{0,29}$/.test(who) ? who : '';
+    let to = null;
+    try { to = new URL(hash.get('to') || ''); } catch {}
+    if (to && !/^https?:$/.test(to.protocol)) to = null;
+    // A link to one note (from Slack) also names the note; `to` then ends at its pin.
+    const note = /^[A-Za-z0-9-]{8,64}$/.test(hash.get('note') || '') && to ? hash.get('note') : '';
+    const personal = { as, to: to ? to.href : '', site: to ? to.host : '', note };
+    if (/^[A-Za-z0-9_-]{6,40}$/.test(layerId) && key) return { kind: 'hosted', layerId, key, api: '', name, ...personal };
     const api = hash.get('api') || '';
     let backend = null;
     try { backend = new URL(api); } catch {}
-    if (backend && (backend.protocol === 'https:' || (backend.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(backend.hostname)))) return { kind: 'backend', layerId: '', key: '', api, host: backend.host, name };
+    if (backend && (backend.protocol === 'https:' || (backend.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(backend.hostname)))) return { kind: 'backend', layerId: '', key: '', api, host: backend.host, name, ...personal };
     if (hash.get('sheet') || new URLSearchParams(location.search).get('sheet')) return { kind: 'sheet' };
     return null;
   }
@@ -244,15 +262,39 @@
   } else {
     $('has-invite').hidden = false;
     $('invite-name').textContent = invite.name || 'a review layer';
-    $('join-note').textContent = invite.kind === 'backend'
+    $('join-note').textContent = (invite.kind === 'backend'
       ? `Notes on this layer are stored at ${invite.host}, a backend run by whoever set it up, not by CommentLayer.`
-      : 'Anyone with this link can read and add notes on this layer.';
+      : 'Anyone with this link can read and add notes on this layer.')
+      + (invite.site ? ` Joining also turns CommentLayer on for ${invite.site}.` : '');
+    if (invite.as) { $('invite-handle').textContent = '@' + invite.as; $('invite-as').hidden = false; }
+    if (invite.note) {
+      $('invite-site').textContent = invite.site;
+      $('invite-note').hidden = false;
+      $('install-back').textContent = 'Reopen this link.';
+      $('install-then').textContent = 'It will take you to the note, pinned in place on the page.';
+      $('list-link').textContent = 'Read this note in a plain list';
+    }
+    if (invite.to) {
+      $('open-notes').href = invite.to;
+      $('joined-site').textContent = invite.site;
+      $('joined-steps').hidden = true;
+      $('joined-open').hidden = false;
+    }
+    // The list page needs nothing installed. It reads the same fragment, so the key still never reaches a server log.
+    $('list-link').href = '/list' + location.hash;
+    $('list-alt').hidden = false;
     $('installed-help').textContent = invite.kind === 'hosted'
       ? "Already installed and still seeing this? Open the extension's options and paste this page's address under “Have an invite link?”."
       : "Already installed and still seeing this? Open the extension's options and add this under “Advanced” as your own backend:";
     if (invite.api) { $('installed-code').textContent = invite.api; $('installed-code').hidden = false; }
 
-    const STATES = ['checking', 'ready', 'connecting', 'joined', 'failed', 'install'];
+    // The ids of layers joined from this page, in this browser. Only ids: never a key.
+    const joined = () => { try { return JSON.parse(localStorage.getItem('cl-joined') || '[]').filter(v => typeof v === 'string'); } catch { return []; } };
+    const save = list => { try { localStorage.setItem('cl-joined', JSON.stringify(list.slice(-50))); } catch {} };
+    const joinedHere = () => !!invite.layerId && joined().includes(invite.layerId);
+    const remember = () => { if (invite.layerId && !joinedHere()) save([...joined(), invite.layerId]); };
+    const forget = () => { if (joinedHere()) save(joined().filter(v => v !== invite.layerId)); };
+    const STATES = ['checking', 'ready', 'connecting', 'joined', 'failed', 'install', 'opening'];
     const setState = kind => STATES.forEach(s => { $('st-' + s).hidden = s !== kind; });
     let seen = false;
     let asked = false;
@@ -260,19 +302,27 @@
     addEventListener('message', e => {
       if (e.source !== window || !e.data || e.data.source !== 'commentlayer') return;
       seen = true;
+      // Someone already on the layer who follows a link to one note has nothing to decide: go to the note.
+      // The first version of the extension can't say whether it is on a layer, so for it this page goes by
+      // its own memory of layers this browser joined here.
+      if (e.data.type === 'present' && e.data.member === false) forget();
+      const onLayer = e.data.member === true || (e.data.v === undefined && joinedHere());
+      if (e.data.type === 'present' && !asked && onLayer && invite.note) { join(); return; }
       if (e.data.type === 'present' && !asked) setState('ready');
       if (e.data.type !== 'joined') return;
-      if (e.data.ok) setState('joined');
+      if (e.data.ok) remember();
+      if (e.data.ok && invite.note) { setState('opening'); location.replace(invite.to); }
+      else if (e.data.ok) setState('joined');
       else { $('fail-reason').textContent = e.data.error || 'Could not join.'; setState('failed'); }
     });
     const join = () => {
       asked = true;
       setState('connecting');
-      postMessage({ source: 'commentlayer-page', type: 'join', layerId: invite.layerId, key: invite.key, api: invite.api, name: invite.name }, location.origin);
+      postMessage({ source: 'commentlayer-page', type: 'join', layerId: invite.layerId, key: invite.key, api: invite.api, name: invite.name, as: invite.as, site: invite.site }, location.origin);
     };
     $('join-btn').addEventListener('click', join);
     document.querySelectorAll('[data-retry]').forEach(b => b.addEventListener('click', join));
-    postMessage({ source: 'commentlayer-page', type: 'hello' }, location.origin);
+    postMessage({ source: 'commentlayer-page', type: 'hello', layerId: invite.layerId }, location.origin);
     setTimeout(() => { if (!seen) setState('install'); }, 1200);
     // A freshly installed extension only reaches tabs loaded after it, so reload when the visitor returns.
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !seen) location.reload(); });

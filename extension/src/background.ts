@@ -4,13 +4,18 @@
 import { createCommentStore, createHandler, type CommentStore } from "../../src/core";
 import { createLayerSpreadsheet, parseSpreadsheetId, sheetsPersistence, SheetsError } from "../../src/sheets";
 
+/** `handle` is who this browser answers to on the layer: notes assigned to it are listed first. */
+type Mine = { handle?: string; sites: Record<string, true> };
 export type Layer =
-  | { id: string; type: "hosted"; name: string; layerId: string; key: string; adminKey?: string; api: string; ttlDays?: number; sites: Record<string, true> }
-  | { id: string; type: "sheet"; name: string; spreadsheetId: string; url: string; sites: Record<string, true> }
-  | { id: string; type: "backend"; name: string; api: string; sites: Record<string, true> };
+  | ({ id: string; type: "hosted"; name: string; layerId: string; key: string; adminKey?: string; api: string; ttlDays?: number } & Mine)
+  | ({ id: string; type: "sheet"; name: string; spreadsheetId: string; url: string } & Mine)
+  | ({ id: string; type: "backend"; name: string; api: string } & Mine);
 
 /** The Worker that keeps hosted layers (worker/). Mint a layer there and the invite link is all a teammate needs. */
-const HOSTED_API = "https://commentlayer.summitml.com";
+declare const __HOSTED_API__: string | undefined;
+// scripts/build.mjs fills this in; COMMENTLAYER_API points a local build at `wrangler dev`.
+const HOSTED_API = (typeof __HOSTED_API__ === "string" && __HOSTED_API__) || "https://commentlayer.summitml.com";
+const JOIN_URL = `${HOSTED_API}/join`;
 
 type Settings = { layers: Layer[]; activeLayer: string; values: Record<string, string | null> };
 
@@ -35,6 +40,28 @@ async function settings(): Promise<Settings> {
 }
 
 const layerForHost = (s: Settings, host: string) => s.layers.find((l) => l.sites[host]) ?? null;
+const cleanHandle = (v: unknown) => {
+  const h = typeof v === "string" ? v.trim().replace(/^@/, "").toLowerCase() : "";
+  return /^[a-z0-9][a-z0-9_-]{0,29}$/.test(h) ? h : "";
+};
+const cleanHost = (v: unknown) => (typeof v === "string" && /^[a-z0-9.-]{1,253}(:\d{1,5})?$/i.test(v) ? v.toLowerCase() : "");
+
+/**
+ * A personal invite names who the link is for and the site it is about. Joining with one records the handle
+ * on the layer and turns the layer on for that site, moving the site off any other layer so it is unambiguous.
+ */
+function withInvite(layers: Layer[], id: string, msg: { as?: unknown; site?: unknown }): Layer[] {
+  const handle = cleanHandle(msg.as);
+  const site = cleanHost(msg.site);
+  if (!handle && !site) return layers;
+  return layers.map((l) => {
+    const sites = { ...l.sites };
+    if (site && l.id !== id) delete sites[site];
+    if (l.id !== id) return { ...l, sites };
+    if (site) sites[site] = true;
+    return { ...l, sites, ...(handle ? { handle } : {}) };
+  });
+}
 const newId = () => "l-" + crypto.randomUUID().slice(0, 8);
 
 // ── hosted layers ────────────────────────────────────────────────────────────
@@ -126,9 +153,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         }
         // The creator of a hosted layer is its admin without typing a token.
         if (layer && layer.type === "hosted" && layer.adminKey) s.values["cl-admin"] = layer.adminKey;
+        s.values["cl-handle"] = layer?.handle || null;
         // The stylesheet goes in only where a layer is on, so pages the reviewer hasn't turned it on for are untouched.
         if (layer && sender.tab?.id !== undefined) await chrome.scripting.insertCSS({ target: { tabId: sender.tab.id }, files: ["commentlayer.css"] });
-        reply({ enabled: !!layer, api: layer ? (layer.type === "sheet" ? LOCAL_BASE : layer.api) : "", layer: layer ? { id: layer.id, name: layer.name, type: layer.type, url: layer.type === "sheet" ? layer.url : null, spreadsheetId: layer.type === "sheet" ? layer.spreadsheetId : null, api: layer.type === "sheet" ? null : layer.api, ttlDays: layer.type === "hosted" ? layer.ttlDays ?? 30 : null, layerId: layer.type === "hosted" ? layer.layerId : null, key: layer.type === "hosted" ? layer.key : null } : null, values: s.values });
+        reply({ enabled: !!layer, api: layer ? (layer.type === "sheet" ? LOCAL_BASE : layer.api) : "", layer: layer ? { id: layer.id, name: layer.name, type: layer.type, url: layer.type === "sheet" ? layer.url : null, spreadsheetId: layer.type === "sheet" ? layer.spreadsheetId : null, api: layer.type === "sheet" ? null : layer.api, ttlDays: layer.type === "hosted" ? layer.ttlDays ?? 30 : null, layerId: layer.type === "hosted" ? layer.layerId : null, key: layer.type === "hosted" ? layer.key : null, joinUrl: JOIN_URL } : null, values: s.values });
+      } else if (msg.type === "set" && msg.key === "cl-handle") {
+        // A handle belongs to one layer, not to the browser: the same person can be @jake here and @dev there.
+        const s = await settings();
+        const layer = layerForHost(s, String(msg.host || ""));
+        if (layer) await chrome.storage.local.set({ layers: s.layers.map((l) => (l.id === layer.id ? { ...l, handle: cleanHandle(msg.value) || undefined } : l)) });
+        reply(true);
       } else if (msg.type === "set") {
         await chrome.storage.local.set({ [msg.key]: msg.value });
         if (msg.key === "cl-admin") stores.clear();
@@ -148,7 +182,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         }
       } else if (msg.type === "layers") {
         const s = await settings();
-        reply({ layers: s.layers, activeLayer: s.activeLayer, name: s.values["cl-name"] });
+        reply({ layers: s.layers, activeLayer: s.activeLayer, name: s.values["cl-name"], joinUrl: JOIN_URL });
       } else if (msg.type === "saveLayers") {
         await chrome.storage.local.set({ layers: msg.layers, activeLayer: msg.activeLayer });
         stores.clear();
@@ -167,6 +201,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const layer: Layer = { id: newId(), type: "hosted", name: info.name, layerId: info.id, key: info.key, adminKey: info.adminKey, api: `${HOSTED_API}/api/l/${info.id}`, ttlDays: info.ttlDays, sites: {} };
         await chrome.storage.local.set({ layers: [...s.layers, layer], activeLayer: layer.id });
         reply({ ok: true, layer });
+      } else if (msg.type === "isMember") {
+        const s = await settings();
+        reply({ member: s.layers.some((l) => l.type === "hosted" && l.layerId === String(msg.layerId || "")) });
       } else if (msg.type === "joinHosted") {
         const layerId = String(msg.layerId || "");
         const key = String(msg.key || "");
@@ -174,12 +211,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const s = await settings();
         const existing = s.layers.find((l) => l.type === "hosted" && l.layerId === layerId);
         if (existing) {
-          reply({ ok: true, layer: existing });
+          // Already on the layer: a personal link still sets the handle and the site.
+          const layers = withInvite(s.layers, existing.id, msg);
+          if (layers !== s.layers) await chrome.storage.local.set({ layers });
+          reply({ ok: true, layer: layers.find((l) => l.id === existing.id) });
         } else {
           const info = (await hosted(`/api/layers/${layerId}`, {}, key)) as unknown as HostedInfo;
           const layer: Layer = { id: newId(), type: "hosted", name: msg.name || info.name || "Shared layer", layerId, key, api: `${HOSTED_API}/api/l/${layerId}`, ttlDays: info.ttlDays, sites: {} };
-          await chrome.storage.local.set({ layers: [...s.layers, layer], activeLayer: layer.id });
-          reply({ ok: true, layer });
+          const layers = withInvite([...s.layers, layer], layer.id, msg);
+          await chrome.storage.local.set({ layers, activeLayer: layer.id });
+          reply({ ok: true, layer: layers.find((l) => l.id === layer.id) });
         }
       } else if (msg.type === "deleteHosted") {
         const s = await settings();
@@ -205,11 +246,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const s = await settings();
         const existing = s.layers.find((l) => l.type === "backend" && l.api === api);
         if (existing) {
-          reply({ ok: true, layer: existing });
+          const layers = withInvite(s.layers, existing.id, msg);
+          if (layers !== s.layers) await chrome.storage.local.set({ layers });
+          reply({ ok: true, layer: layers.find((l) => l.id === existing.id) });
         } else {
           const layer: Layer = { id: newId(), type: "backend", name: msg.name || "Shared layer", api, sites: {} };
-          await chrome.storage.local.set({ layers: [...s.layers, layer], activeLayer: layer.id });
-          reply({ ok: true, layer });
+          const layers = withInvite([...s.layers, layer], layer.id, msg);
+          await chrome.storage.local.set({ layers, activeLayer: layer.id });
+          reply({ ok: true, layer: layers.find((l) => l.id === layer.id) });
         }
       } else if (msg.type === "openSheet") {
         const spreadsheetId = parseSpreadsheetId(msg.link);

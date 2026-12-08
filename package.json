@@ -1,7 +1,7 @@
 {
   "name": "commentlayer",
-  "version": "0.2.0",
-  "description": "Drop-a-pin review comments for any site: a client overlay plus a storage-backed request handler.",
+  "version": "0.3.0",
+  "description": "Drop-a-pin review comments for any site, with @name assignments and a Slack app: a client overlay plus a storage-backed request handler.",
   "license": "MIT",
   "type": "module",
   "repository": {

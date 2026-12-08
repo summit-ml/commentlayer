@@ -27,6 +27,27 @@ delete it, tracked by a random token in their browser. Comments are grouped into
 an admin can start or rename rounds and edit or delete any note, and older rounds are viewable
 read-only.
 
+**Assigning notes.** Writing `@jake` in a note assigns it to jake; typing `@` suggests the
+people already on the layer. A handle is a label, not a login: letters, digits, dashes and
+underscores, so `@design` or `@qa` work as well as names, and a note can have several. Anyone
+can add or remove an assignee from a note's popover, the same as resolving. Each browser
+answers to one handle (the first word of the reviewer's name until they pick another), and the
+open notes assigned to it come first: at the top of the panel and the drawer, and as a "for
+you" count on the pill. The drawer filters by Everyone, For you, Unassigned or one person, and
+its "Send to team" box lists everyone with something assigned, how much of it is open, and a
+"Copy link" for each. That link opens the layer already answering to their handle, on the page
+of their first open note. "Send review" copies a ready message per person or a summary of the
+whole round.
+
+**Slack.** On hosted layers, "Add to Slack" connects a layer to a channel. Each assignment
+posts there with "Open the page" and "Mark resolved" buttons, the person assigned gets a direct
+message, and `/commentlayer` in Slack lists your open notes. Details are under
+[Browser extension](#3-browser-extension-the-free-way) and in
+[`worker/README.md`](worker/README.md#slack).
+
+**No extension?** The same invite link opens the layer's notes as a plain list in any browser,
+phones included, where people can read them and mark them resolved.
+
 Every note records where it was left: the page, a CSS path to the clicked element, the point
 inside that element as fractions of its width and height, the element's tag and a short label
 or text snippet (up to 120 characters), and the viewport size at the time. All of it is in the
@@ -106,6 +127,31 @@ toolbar icon on any site to turn the layer on there, then drop pins. To invite t
 at `commentlayer.summitml.com/join`: with the extension installed, one click on "Join this layer"
 adds it; without it, the page says how to install and picks up when they come back. Nothing is
 joined just by opening a link.
+A personal link from "Send to team" is the same invite with two more fields, `as` (the handle)
+and `to` (the page to open). The join page says who the link is for and which site joining
+turns the layer on for, and after the click offers "Open your notes". The same link also opens
+`commentlayer.summitml.com/list`, the layer's notes as a plain page for people who can't
+install an extension: it shows each note, the element it is about and who it is for, and lets
+them mark notes resolved. It does not show pins on the live page.
+
+**Slack.** A layer's creator can choose "Add to Slack" from "Send review" in the drawer, which
+installs the CommentLayer Slack app and asks which channel to post to. New assignments then post
+to that channel as they happen, each with "Open the page" and "Mark resolved" buttons, a new
+round posts one line, and anyone on the layer can post the round summary to it. Resolving a note
+anywhere updates the bot's messages about it and posts nothing new. "Open the page" works for
+whoever presses it: people on the layer go straight to the pin, people with the extension join
+in one click first, and people without it are shown how to install it and reopen the link, or
+can read that note on the plain list. In Slack, `/commentlayer`
+lists your open notes. The first time, it asks "Which one is you?" with a button for each name
+that has open notes; pick yours and the bot sends you a direct message whenever a note is
+assigned to you. `/commentlayer iam jake` does the same by typing, and
+`/commentlayer link jake @Jake` links someone else.
+The app asks for three permissions (post to the channel you pick, send direct messages as the
+bot, the slash command) and reads nothing from the workspace. Where the backend has no Slack
+app configured, the creator can paste an incoming webhook instead: only
+`https://hooks.slack.com/services/…` addresses are accepted, and it gives the channel messages
+without the buttons, direct messages or command. Either way nothing that can post to Slack is
+ever sent back to a browser, and a layer sends the channel at most 60 messages an hour.
 Access control is the link itself, the same way a shared Figma or Loom link works. The creator
 is the layer's admin (rounds, moderation, deletion) without typing a token.
 
@@ -189,14 +235,19 @@ itself has no automated tests yet.
   a Google Sheets persistence adapter. Runs anywhere `fetch` does.
 - `worker/`: Cloudflare Worker. Hosted layers (`/api/layers`, `/api/l/<id>/…`, one Durable Object
   per layer with a sliding TTL), the single-tenant `/api/commentlayer` backend, and the static
-  pages in `worker/pages`: the invite page (`/join`) and the privacy policy (`/privacy`).
+  pages in `worker/pages`: the invite page (`/join`), the no-install list (`/list`) and the
+  privacy policy (`/privacy`). `worker/src/slack.ts` holds everything about Slack's formats:
+  request signatures, the install flow, and the messages.
+- `slack/manifest.json`: the Slack app's definition, for creating your own at api.slack.com.
 - `extension/src/`: Manifest V3 extension. `background.ts` (bundled by the build) holds the
   layers and talks to the hosted Worker or your own backend; `bridge.js` hands the overlay its
   config and a fetch that goes through the service worker; `join.js` runs on the invite page
   and adds the layer; `options.html` and `options.js` are the options page.
 - `store/`, `brand/`: the Chrome Web Store listing copy, screenshots, promo images and logos.
 - `test/`: `npm test` runs the core through the handler, the Sheets adapter, and the Worker's
-  routes with the Node test runner.
+  routes (Slack included, against a stand-in for Slack's API) with the Node test runner.
+  `test/e2e` drives the built extension in a real browser with Playwright against a local
+  stand-in for the Worker; it is not part of `npm test` and needs `playwright` installed.
 
 ## Host configuration
 
@@ -216,11 +267,17 @@ or a promise of one. A promise resolving to `null` means "not on this page".
 ## API
 
 Relative to the base: `GET/POST comments`, `PATCH/DELETE comments/:id`,
-`POST comments/:id/vote`, `GET comments.csv`, `GET/POST versions`, `PATCH versions/:id`. Owner
+`POST comments/:id/vote`, `GET comments.csv`, `GET/POST versions`, `PATCH versions/:id`. A
+comment carries `assignees`, a list of lowercase handles: `POST comments` takes them from
+`@handle` in the text (and from an `assignees` list if one is sent), `PATCH comments/:id` with
+`assignees` replaces them, and `GET comments?assignee=jake` filters by one. Owner
 identity is the `X-Comment-Token` header, hashed before storage. Admin actions need
 `X-Comment-Admin`: the overlay asks for the token the first time an admin action is tried, or
 picks it up from a visit to any page at `#cl-admin=<token>`. On the Worker's hosted layers every
-route also needs the layer's invite key in `X-Layer-Key`.
+route also needs the layer's invite key in `X-Layer-Key`, and a layer has three more:
+`GET hook` (whether and how Slack is connected), `POST hook` with `{ url }` (admin only; an
+empty `url` disconnects), `POST slack/start` (admin only; returns the link that starts the Slack
+app's install) and `POST hook/summary` (posts the round summary to Slack).
 
 ## Writing a persistence adapter
 

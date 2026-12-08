@@ -28,6 +28,9 @@ How it works
 What you get
 • Pins anchored to the element, not the pixel, so they stay put when the layout changes
 • Review rounds, so each pass of feedback stays separate
+• Assign a note by typing @name. Everyone sees their own notes first, and you get a link to send each person
+• Optional Slack app: assignments post to a channel with a Resolve button, the person assigned gets a message, and /commentlayer lists your open notes
+• A plain list of the notes for people who can't install an extension
 • Resolve, vote, edit, and delete notes
 • Export everything as CSV or JSON, or copy a round as text to paste into an AI assistant or a ticket
 • Works on any site, including staging and localhost

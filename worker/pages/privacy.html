@@ -19,7 +19,7 @@
 
   <p class="doc-kicker">Privacy policy</p>
   <h1>What CommentLayer stores, and where</h1>
-  <p>Effective November 6, 2026. This policy covers the CommentLayer browser extension and the hosted layer service at <code>commentlayer.summitml.com</code>, both run by Summit ML. CommentLayer is open source, so everything described here can be checked against <a href="https://github.com/summit-ml/commentlayer">the code</a>.</p>
+  <p>Effective December 8, 2026. This policy covers the CommentLayer browser extension and the hosted layer service at <code>commentlayer.summitml.com</code>, both run by Summit ML. CommentLayer is open source, so everything described here can be checked against <a href="https://github.com/summit-ml/commentlayer">the code</a>.</p>
 
   <div class="doc-card">
     <p><b>The short version.</b> There are no accounts, no ads, and no analytics. The extension does nothing on a site until you turn it on there. The notes you leave on a hosted layer are stored on our server so the people with the layer's invite link can see them, and they are deleted 30 days after the last change to the layer.</p>
@@ -31,6 +31,7 @@
     <li>The layers you created or joined, including each layer's invite key, and the admin key for layers you created.</li>
     <li>The list of sites you turned each layer on for.</li>
     <li>The display name you typed, your theme colors, and an admin token if you entered one.</li>
+    <li>The handle you answer to on each layer, such as <code>jake</code>, if you chose one or joined with a link made for one.</li>
     <li>A random identifier generated on your device. It lets you edit and delete your own notes without an account.</li>
   </ul>
 
@@ -41,6 +42,7 @@
     <li>The address of the page (host and path) the note is on.</li>
     <li>Where the pin sits: a CSS selector for the element you clicked, the position inside it, the element's tag, a label or text snippet from that element of up to 120 characters, and your viewport size.</li>
     <li>Timestamps, the review round, whether the note is resolved, and up and down votes.</li>
+    <li>Who the note is assigned to: the handles written in it with <code>@</code> or added to it, such as <code>jake</code> or <code>design</code>. A handle is a label that people on the layer choose. It is not an account, an email address, or a way for us to contact anyone.</li>
     <li>A one-way hash of your random identifier, to record which notes and votes are yours. Other people see vote counts, not who voted.</li>
   </ul>
   <p>The extension does not read or send anything else from the pages you visit: no browsing history, no page contents beyond the snippet above, no form data, no cookies.</p>
@@ -55,13 +57,18 @@
   <h2>Who can see your notes</h2>
   <p>Anyone who has a layer's invite link can read every note on that layer and add their own. The link is the access control, the same way a shared document link works, so send it only to people who should see the notes. Nothing is posted to the site being reviewed, and layers are not listed or searchable anywhere.</p>
   <p>The notes are drawn on top of the page you are reviewing, in your browser. That means the page's own scripts, including any analytics or session-recording tools it runs, could technically read the notes shown there, and the full list of a layer's notes when you open it. Keep that in mind before reviewing a site you don't trust.</p>
-  <p>Opening an invite link does not join anything. The invite page shows the layer's name and waits for you to click Join.</p>
+  <p>Opening an invite link does not join anything. The invite page shows the layer's name and waits for you to click Join. An invite made for one person also carries their handle and the address of a page; the invite page shows both, and joining turns the layer on for that page's site.</p>
+  <p>The same link can open the layer's notes as a plain list at <code>commentlayer.summitml.com/list</code>, for people who don't install the extension. That page keeps a random identifier in your browser's storage for this site, used the same way as the extension's, and stores nothing else. The invite page keeps, in the same browser storage, the ids of layers you joined from it, so that a later link to one note can take you straight there; it never stores a layer's key.</p>
+
+  <h2>Slack, if the layer's creator connects it</h2>
+  <p>The person who created a layer can connect it to a Slack channel, either by adding the CommentLayer app to their Slack workspace and picking a channel, or by giving us a Slack incoming webhook address. From then on, when a note is assigned to someone, we send that channel the layer's name, the name of whoever assigned it, the handle it was assigned to, the page address, and the note's text. When a new review round starts we send its name and how many notes are still open, and when a note is resolved or reopened we update our earlier messages about it, including the name of whoever did so if they gave one. Anyone on the layer can also send the channel a summary of who has open notes, which includes invite links to the layer. Nothing is sent to Slack on a layer that has not been connected, and Slack's handling of those messages is covered by Slack's own policy.</p>
+  <p>The CommentLayer app in Slack can post to the one channel chosen when it was added, send direct messages as itself, and answer the <code>/commentlayer</code> command. It cannot read messages, channels, files or the member list, and we do not ask Slack for any of them. When it is added, Slack gives us the workspace's id and name, the channel's id and name, and the credentials for posting; we store the channel details with the layer and the rest in a record for that workspace. For a layer connected this way we also keep the layer's invite key in a form we can read back, so that the links in our Slack messages can open the layer for the people in that channel; for every other layer we keep only a one-way scrambled copy. That means anyone who can see those Slack messages can join the layer. When someone picks their name from the app's "Which one is you?" buttons, types <code>/commentlayer iam jake</code>, or links a colleague with <code>/commentlayer link</code>, we store that handle against that person's Slack member id. We also keep the member ids of people we have already asked, so that we ask only once. We use the link only to send them a direct message when a note is assigned to that handle; the message includes their own invite link to the layer. When someone presses a button on one of our messages or uses the command, Slack sends us their member id and workspace id so we can act on it; a resolved note's message shows who resolved it, and we do not keep a record of it otherwise. Removing the app from the workspace deletes that workspace's record, including the credentials and every linked handle, and stops its layers posting. A layer's own Slack details are deleted with the layer.</p>
 
   <h2>How long we keep it</h2>
   <p>A hosted layer and everything on it is deleted automatically 30 days after the last change to it. A change is a new note, an edit, a vote, a resolve, or a new or renamed review round; opening or reading a layer does not count. The person who created a layer can delete it sooner from the extension's options page, and anyone on a layer can export its notes as CSV or JSON first. You can edit or delete your own notes at any time.</p>
 
   <h2>Who processes it</h2>
-  <p>The hosted service runs on Cloudflare Workers and stores each layer in Cloudflare's Durable Object storage. Cloudflare handles network-level data such as IP addresses in order to deliver and protect the service; our code does not record IP addresses or build profiles of visitors. The join page and this page load their fonts from Google Fonts, which involves a request from your browser to Google. We do not sell or share your data with anyone else, and we do not use it for advertising, for creditworthiness or lending decisions, or for anything other than showing review notes to the people on a layer.</p>
+  <p>The hosted service runs on Cloudflare Workers and stores each layer in Cloudflare's Durable Object storage. Cloudflare handles network-level data such as IP addresses in order to deliver and protect the service; our code does not record IP addresses or build profiles of visitors. The join page and this page load their fonts from Google Fonts, which involves a request from your browser to Google. We do not sell your data, and we share it with no one else, except that notes on a layer its creator connected to Slack are sent to Slack as described above. We do not use it for advertising, for creditworthiness or lending decisions, or for anything other than showing review notes to the people on a layer.</p>
   <p>The use of information received by the extension adheres to the <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome Web Store User Data Policy</a>, including its Limited Use requirements.</p>
 
   <h2>Your own backend, and the embed</h2>

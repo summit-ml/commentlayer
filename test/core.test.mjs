@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createCommentStore, createHandler, memoryPersistence } from "../src/core.ts";
+import { createCommentStore, createHandler, memoryPersistence, handlesIn, normalizeHandle } from "../src/core.ts";
 
 const boot = async () => {
   const store = await createCommentStore({ persistence: memoryPersistence(), adminToken: "admin" });
@@ -86,4 +86,90 @@ test("keeps what was clicked: tag, snippet and viewport, in the api and the csv"
   const csv = await (await call(handle, "GET", "/comments.csv")).text();
   assert.match(csv, /"text","element","snippet","selector","x","y","viewport"/);
   assert.match(csv, /"Shorter","h1","Modern, AI-first engineering","main>h1:nth-of-type\(1\)","0.25","0.5","1440x900"/);
+});
+
+// ── assignment ───────────────────────────────────────────────────────────────
+test("finds mentions in a note, and leaves email addresses and URLs alone", () => {
+  assert.deepEqual(handlesIn("@jake can you fix this?"), ["jake"]);
+  assert.deepEqual(handlesIn("cc @Jake, @design-team and (@dev_2). Thanks @JAKE!"), ["jake", "design-team", "dev_2"]);
+  assert.deepEqual(handlesIn("line one\n@jane line two"), ["jane"]);
+  assert.deepEqual(handlesIn("@jake's call"), ["jake"]);
+  assert.deepEqual(handlesIn("mail jake@example.com or see https://x.test/@jake and x.test/a@b"), []);
+  assert.deepEqual(handlesIn("price is 5 @ 10, and a lone @ here, and @-nope"), []);
+  assert.deepEqual(handlesIn("@" + "a".repeat(31)), []);
+  assert.deepEqual(handlesIn("@" + "a".repeat(30)), ["a".repeat(30)]);
+  assert.deepEqual(handlesIn("@jake.smith"), ["jake"]);
+  assert.deepEqual(handlesIn("@élodie @名前"), []);
+});
+
+test("normalizes handles and rejects what isn't one", () => {
+  assert.equal(normalizeHandle(" @Jake "), "jake");
+  assert.equal(normalizeHandle("design_team-2"), "design_team-2");
+  for (const bad of ["", "@", "-jake", "jake smith", "jake.smith", "a".repeat(31), "<b>", null, 42, ["jake"]]) assert.equal(normalizeHandle(bad), "", String(bad));
+});
+
+test("a mention assigns the note; assignees can be set, filtered and exported", async () => {
+  const handle = await boot();
+  const payload = { page: "/", selector: "h1", x: 0.5, y: 0.2, author: "Ann" };
+  const plain = await (await call(handle, "POST", "/comments", { body: { ...payload, text: "No one named" }, token: "ann" })).json();
+  assert.deepEqual(plain.assignees, []);
+  const a = await (await call(handle, "POST", "/comments", { body: { ...payload, text: "@Jake and @design: tighten this" }, token: "ann" })).json();
+  assert.deepEqual(a.assignees, ["jake", "design"]);
+  const b = await (await call(handle, "POST", "/comments", { body: { ...payload, text: "also @jake", assignees: ["Bill", "@jake", "not valid!", 7] }, token: "ann" })).json();
+  assert.deepEqual(b.assignees, ["bill", "jake"]);
+
+  const forJake = await (await call(handle, "GET", "/comments?assignee=@Jake")).json();
+  assert.deepEqual(forJake.map((c) => c.id), [a.id, b.id]);
+  assert.equal((await (await call(handle, "GET", "/comments?assignee=design")).json()).length, 1);
+  assert.equal((await (await call(handle, "GET", "/comments?assignee=nobody")).json()).length, 0);
+  assert.equal((await (await call(handle, "GET", "/comments")).json()).length, 3);
+
+  const csv = await (await call(handle, "GET", "/comments.csv")).text();
+  assert.match(csv.split("\r\n")[0], /"viewport","assignees"$/);
+  assert.match(csv.split("\r\n")[2], /"jake, design"$/);
+});
+
+test("anyone on the layer can reassign; editing adds new mentions but never unassigns", async () => {
+  const handle = await boot();
+  const made = await (await call(handle, "POST", "/comments", { body: { page: "/", selector: "h1", x: 0.5, y: 0.2, author: "Ann", text: "@jake fix" }, token: "ann" })).json();
+  const byBob = await (await call(handle, "PATCH", `/comments/${made.id}`, { body: { assignees: ["jane"] }, token: "bob" })).json();
+  assert.deepEqual(byBob.assignees, ["jane"]);
+  assert.equal(byBob.text, "@jake fix");
+  assert.equal(byBob.updatedAt, null, "reassigning is not an edit");
+
+  const edited = await (await call(handle, "PATCH", `/comments/${made.id}`, { body: { text: "fix, cc @bill" }, token: "ann" })).json();
+  assert.deepEqual(edited.assignees, ["jane", "bill"]);
+  const both = await (await call(handle, "PATCH", `/comments/${made.id}`, { body: { text: "now for @dev", assignees: [] }, token: "ann" })).json();
+  assert.deepEqual(both.assignees, ["dev"]);
+  const cleared = await (await call(handle, "PATCH", `/comments/${made.id}`, { body: { assignees: [] }, token: "bob" })).json();
+  assert.deepEqual(cleared.assignees, []);
+
+  assert.equal((await call(handle, "PATCH", `/comments/${made.id}`, { body: { assignees: "jake" }, token: "bob" })).status, 400);
+  assert.equal((await call(handle, "PATCH", `/comments/${made.id}`, { body: { text: "not mine @x" }, token: "bob" })).status, 403);
+  assert.deepEqual((await (await call(handle, "GET", "/comments")).json())[0].assignees, [], "a refused edit assigns nobody");
+  const many = await (await call(handle, "PATCH", `/comments/${made.id}`, { body: { assignees: Array.from({ length: 25 }, (_, i) => `p${i}`) }, token: "bob" })).json();
+  assert.equal(many.assignees.length, 10);
+});
+
+test("notes saved before assignment existed read as unassigned", async () => {
+  const old = { id: "old1", page: "/", selector: "h1", x: 0.1, y: 0.1, px: null, py: null, author: "Ann", text: "@jake from before", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: null, resolved: false, version: "r1", owner: "h" };
+  const store = await createCommentStore({ persistence: memoryPersistence({ comments: [old], versions: [{ id: "r1", label: "Round 1", createdAt: "2026-01-01T00:00:00.000Z" }] }) });
+  assert.deepEqual(store.list({ tokenHash: null, admin: null })[0].assignees, []);
+  assert.equal(store.list({ assignee: "jake", tokenHash: null, admin: null }).length, 0);
+});
+
+test("the csv never hands a spreadsheet a formula", async () => {
+  const persistence = memoryPersistence();
+  const handle = createHandler(() => createCommentStore({ persistence }), { base: "" });
+  const post = (text, author = "Ann") => handle(new Request("https://x.test/comments", { method: "POST", headers: { "Content-Type": "application/json", "X-Comment-Token": "t" }, body: JSON.stringify({ page: "/", selector: "h1", x: 0.5, y: 0.5, author, text }) }));
+  await post("@jake fix this");
+  await post('=HYPERLINK("https://evil.test","click")', "+Mallory");
+  await post("-1 point", "Bob");
+  await post("plain note");
+  const csv = await (await handle(new Request("https://x.test/comments.csv"))).text();
+  assert.ok(csv.includes(`"'@jake fix this"`));
+  assert.ok(csv.includes(`"'=HYPERLINK(""https://evil.test"",""click"")"`));
+  assert.ok(csv.includes(`"'+Mallory"`) && csv.includes(`"'-1 point"`));
+  assert.ok(csv.includes(`"plain note"`) && csv.includes(`"0.5"`), "ordinary text and numbers are untouched");
+  for (const cell of csv.split(/\r\n/).flatMap((row) => row.match(/"(?:[^"]|"")*"/g) ?? [])) assert.ok(!/^"[=+\-@]/.test(cell), cell);
 });

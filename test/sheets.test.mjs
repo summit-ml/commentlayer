@@ -41,6 +41,13 @@ test("round-trips comments and rounds through the sheet", async () => {
   assert.equal(list[0].px, 10);
   await again.update(list[0].id, { resolved: true }, "hash-bob", null);
   assert.equal(sheet.tabs.comments[0][COMMENT_COLUMNS.indexOf("resolved")], "TRUE");
+  // assignees ride in their own column and survive the round trip
+  await again.create({ page: "/", selector: "h2", x: 0.1, y: 0.1, author: "Ann", text: "@Jake and @design" }, "hash-ann");
+  assert.equal(COMMENT_COLUMNS.indexOf("assignees"), 19);
+  assert.equal(sheet.tabs.comments[1][19], '["jake","design"]');
+  const third = await createCommentStore({ persistence, adminToken: "admin" });
+  assert.deepEqual(third.list({ assignee: "design", tokenHash: null, admin: null }).map((c) => c.text), ["@Jake and @design"]);
+  assert.deepEqual(third.list({ page: "/", tokenHash: null, admin: null })[0].assignees, []);
 });
 
 test("creates a spreadsheet with headers and parses ids from links", async () => {

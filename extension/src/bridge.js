@@ -10,7 +10,7 @@ window.CommentLayerConfig = chrome.runtime.sendMessage({ type: 'config', host: l
     layer: cfg.layer,
     storage: {
       get: k => (k in cache ? cache[k] : null),
-      set: (k, v) => { cache[k] = v; chrome.runtime.sendMessage({ type: 'set', key: k, value: v }); }
+      set: (k, v) => { cache[k] = v; chrome.runtime.sendMessage({ type: 'set', key: k, value: v, host: location.host }); }
     },
     fetch: async (url, init) => {
       const r = await chrome.runtime.sendMessage({ type: 'fetch', host: location.host, url, init });

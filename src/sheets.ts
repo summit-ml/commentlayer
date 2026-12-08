@@ -6,7 +6,7 @@ import type { Comment, Persistence, Round, StoreData } from "./core.ts";
  * caller obtains (the browser extension uses Chrome's identity API). No server anywhere.
  */
 
-export const COMMENT_COLUMNS = ["id", "page", "selector", "x", "y", "px", "py", "author", "text", "createdAt", "updatedAt", "resolved", "version", "owner", "reactions", "tag", "snippet", "vw", "vh"] as const;
+export const COMMENT_COLUMNS = ["id", "page", "selector", "x", "y", "px", "py", "author", "text", "createdAt", "updatedAt", "resolved", "version", "owner", "reactions", "tag", "snippet", "vw", "vh", "assignees"] as const;
 export const ROUND_COLUMNS = ["id", "label", "createdAt"] as const;
 const COMMENTS_TAB = "comments";
 const ROUNDS_TAB = "rounds";
@@ -66,7 +66,17 @@ function rowToComment(row: string[]): Comment | null {
     snippet: r.snippet || null,
     vw: num(r.vw),
     vh: num(r.vh),
+    assignees: handles(r.assignees),
   };
+}
+
+function handles(text: string): string[] {
+  try {
+    const v = text ? JSON.parse(text) : [];
+    return Array.isArray(v) ? v.filter((h): h is string => typeof h === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 function safeJson(text: string): Record<string, string[]> | undefined {
@@ -81,7 +91,7 @@ function safeJson(text: string): Record<string, string[]> | undefined {
 export function sheetsPersistence(opts: SheetsOptions): Persistence {
   return {
     async load() {
-      const data = await call<{ valueRanges?: { values?: string[][] }[] }>(opts, `/values:batchGet?ranges=${COMMENTS_TAB}!A2:S&ranges=${ROUNDS_TAB}!A2:C&majorDimension=ROWS`);
+      const data = await call<{ valueRanges?: { values?: string[][] }[] }>(opts, `/values:batchGet?ranges=${COMMENTS_TAB}!A2:T&ranges=${ROUNDS_TAB}!A2:C&majorDimension=ROWS`);
       const [c, r] = data.valueRanges ?? [];
       const comments = (c?.values ?? []).map(rowToComment).filter((x): x is Comment => !!x);
       const versions: Round[] = (r?.values ?? []).filter((row) => row[0]).map((row) => ({ id: row[0], label: row[1] ?? row[0], createdAt: row[2] ?? "" }));
@@ -90,7 +100,7 @@ export function sheetsPersistence(opts: SheetsOptions): Persistence {
     async save(data) {
       const commentRows = data.comments.map((c) => COMMENT_COLUMNS.map((k) => cell(c[k])));
       const roundRows = data.versions.map((v) => ROUND_COLUMNS.map((k) => cell(v[k])));
-      await call(opts, `/values:batchClear`, { method: "POST", body: JSON.stringify({ ranges: [`${COMMENTS_TAB}!A2:S`, `${ROUNDS_TAB}!A2:C`] }) });
+      await call(opts, `/values:batchClear`, { method: "POST", body: JSON.stringify({ ranges: [`${COMMENTS_TAB}!A2:T`, `${ROUNDS_TAB}!A2:C`] }) });
       await call(opts, `/values:batchUpdate`, {
         method: "POST",
         body: JSON.stringify({

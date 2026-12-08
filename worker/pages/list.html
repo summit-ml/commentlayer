@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Review notes · CommentLayer</title>
+<meta name="description" content="The notes on a CommentLayer review layer as a plain list. Nothing to install.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Sofia+Sans:wght@700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/site.css">
+<style>
+  .cll { max-width: 760px; margin: 0 auto; padding: 120px 20px 80px; }
+  .cll-brand { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 22px; font: 700 19px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: -0.01em; }
+  .cll-brand span { color: #8f8a8d; }
+  .cll-kicker { margin: 0 0 12px; font-family: var(--font-code); font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--hn-magenta-soft); }
+  .cll h1 { margin: 0 0 10px; font-family: var(--font-header); font-weight: 700; font-size: clamp(1.8rem, 6vw, 2.6rem); line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; overflow-wrap: anywhere; }
+  .cll-lede { margin: 0 0 26px; color: var(--hn-ink-soft); line-height: 1.55; }
+  .cll-lede b { color: var(--hn-ink); font-family: var(--font-code); font-weight: 600; }
+  .cll-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .cll-filter { font: 500 14px/1 var(--font-body); padding: 10px 14px; border-radius: 999px; border: 1px solid rgba(240, 239, 235, 0.16); background: transparent; color: var(--hn-ink-soft); cursor: pointer; transition: color 160ms, background 160ms, border-color 160ms; }
+  .cll-filter:hover { color: var(--hn-ink); border-color: rgba(240, 239, 235, 0.4); }
+  .cll-filter[aria-pressed="true"] { color: var(--hn-ink); background: var(--hn-magenta); border-color: var(--hn-magenta); }
+  .cll-filter span { opacity: 0.7; margin-left: 4px; }
+  .cll-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 22px; font-size: 13px; color: var(--hn-ink-muted); }
+  .cll-pick label { display: inline-flex; align-items: center; gap: 8px; }
+  .cll-pick select { font: 500 13px/1 var(--font-body); padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(240, 239, 235, 0.16); background: #1f1c1f; color: var(--hn-ink); max-width: 220px; }
+  .cll-page { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 30px 0 10px; font-family: var(--font-code); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hn-ink-muted); }
+  .cll-page a { color: inherit; text-decoration: underline; text-decoration-color: rgba(240, 239, 235, 0.3); text-underline-offset: 3px; overflow-wrap: anywhere; }
+  .cll-page a:hover { color: var(--hn-ink); }
+  .cll-page span { flex: none; }
+  .cll-note { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 14px; padding: 16px 18px; margin-bottom: 10px; border: 1px solid rgba(240, 239, 235, 0.12); border-radius: 14px; background: #1f1c1f; }
+  .cll-note.is-mine { border-color: rgba(201, 74, 143, 0.7); }
+  .cll-note.is-done { opacity: 0.62; }
+  .cll-note.is-target { border-color: var(--hn-magenta); box-shadow: 0 0 0 3px rgba(201, 74, 143, 0.28); }
+  .cll-n { width: 30px; height: 30px; border-radius: 50%; background: var(--hn-magenta-soft); color: #fff; font: 700 13px/30px var(--font-body); text-align: center; }
+  .cll-note.is-done .cll-n { background: transparent; box-shadow: inset 0 0 0 1px rgba(240, 239, 235, 0.25); color: var(--hn-ink-muted); }
+  .cll-meta { margin: 0 0 6px; font-size: 13px; color: var(--hn-ink-muted); }
+  .cll-meta b { color: var(--hn-ink); font-weight: 600; }
+  .cll-text { margin: 0 0 8px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cll-note.is-done .cll-text { text-decoration: line-through; text-decoration-color: rgba(240, 239, 235, 0.35); }
+  .cll-on { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--hn-ink-muted); overflow-wrap: anywhere; }
+  .cll-on code { font-family: var(--font-code); font-size: 12px; color: var(--hn-ink-soft); }
+  .cll-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+  .cll-chip { font: 600 12px/1 var(--font-code); padding: 5px 9px; border-radius: 999px; border: 1px solid rgba(240, 239, 235, 0.18); color: var(--hn-ink-soft); }
+  .cll-chip.is-me { color: #fff; border-color: var(--hn-magenta-soft); background: rgba(201, 74, 143, 0.22); }
+  .cll-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cll-actions a, .cll-actions button { font: 600 13px/1 var(--font-body); padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(240, 239, 235, 0.2); background: rgba(240, 239, 235, 0.03); color: var(--hn-ink); text-decoration: none; cursor: pointer; transition: border-color 160ms, background 160ms; }
+  .cll-actions a:hover, .cll-actions button:hover { border-color: rgba(240, 239, 235, 0.5); background: rgba(240, 239, 235, 0.07); }
+  .cll-actions button[disabled] { opacity: 0.5; cursor: default; }
+  .cll-empty, .cll-state { padding: 22px 24px; border: 1px solid rgba(240, 239, 235, 0.12); border-radius: 14px; background: #1f1c1f; color: var(--hn-ink-soft); line-height: 1.55; }
+  .cll-state b { display: block; color: var(--hn-ink); margin-bottom: 4px; }
+  .cll-foot { margin: 34px 0 0; font-size: 13px; line-height: 1.55; color: var(--hn-ink-muted); }
+  .cll-foot a { color: var(--hn-ink); text-decoration: underline; text-decoration-color: var(--hn-magenta-soft); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+  @media (max-width: 520px) { .cll { padding-top: 96px; } .cll-note { grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding: 14px; } .cll-n { width: 26px; height: 26px; font-size: 12px; line-height: 26px; } }
+</style>
+</head>
+<body>
+<header class="site-top"><div class="site-top-inner"><a class="site-logo" href="https://summitml.com" aria-label="Summit ML"><img src="/summitml.svg" alt="Summit ML" width="182" height="22"></a></div></header>
+
+<main class="cll">
+  <div class="cll-brand"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><rect x="8" y="28" width="48" height="28" rx="8" fill="#2a2529" stroke="#f0efeb" stroke-opacity=".4" stroke-width="4"/><rect x="8" y="10" width="48" height="28" rx="8" fill="#1f1c1f" stroke="#f0efeb" stroke-width="4"/><circle cx="44" cy="18" r="11" fill="#c94a8f"/></svg><div>comment<span>Layer</span></div></div>
+  <p class="cll-kicker" id="kicker">Review notes</p>
+  <h1 id="title">Review notes</h1>
+  <p class="cll-lede" id="lede"></p>
+
+  <div id="controls" hidden>
+    <div class="cll-bar" id="filters" role="group" aria-label="Whose notes to show"></div>
+    <div class="cll-pick">
+      <label>Round <select id="round" aria-label="Review round"></select></label>
+      <label>You are <select id="me" aria-label="Your handle on this layer"></select></label>
+    </div>
+  </div>
+
+  <div id="list" aria-live="polite"></div>
+  <div class="cll-state" id="state"><b>Loading the notes…</b></div>
+
+  <p class="cll-foot" id="foot" hidden>This is the plain list: it shows what each note says and the part of the page it is about. To see the pins on the live page and add notes of your own, <a id="join-link" href="/join">join with the browser extension</a>.</p>
+</main>
+
+<footer class="site-end"><div class="site-end-inner">
+  <a href="https://summitml.com">Built by Summit ML</a>
+  <a href="https://summitml.com/products/open-source">Our open source products</a>
+  <a href="https://github.com/summit-ml/commentlayer">GitHub</a>
+  <a href="/privacy">Privacy</a>
+</div></footer>
+
+<script>
+  // The notes on a layer as a plain page, for people who can't or won't install the extension.
+  // Everything comes from the link's fragment, which the browser never sends to a server. Text from
+  // the layer is only ever written as text, never as markup.
+  const $ = id => document.getElementById(id);
+  const el = (tag, attrs = {}, children = []) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    children.forEach(c => node.append(c));
+    return node;
+  };
+  const cleanHandle = v => { const h = String(v || '').trim().replace(/^@/, '').toLowerCase(); return /^[a-z0-9][a-z0-9_-]{0,29}$/.test(h) ? h : ''; };
+  const when = iso => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const fail = (title, detail) => { $('controls').hidden = true; $('list').replaceChildren(); $('state').hidden = false; $('state').replaceChildren(el('b', { text: title }), detail); };
+
+  function parse() {
+    const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const name = (hash.get('name') || '').slice(0, 80);
+    const as = cleanHandle(hash.get('as'));
+    const layerId = hash.get('layer') || '';
+    const key = hash.get('key') || '';
+    const note = /^[A-Za-z0-9-]{8,64}$/.test(hash.get('note') || '') ? hash.get('note') : '';
+    if (/^[A-Za-z0-9_-]{6,40}$/.test(layerId) && key) return { base: `/api/l/${layerId}`, key, name, as, note, origin: '' };
+    let backend = null;
+    try { backend = new URL(hash.get('api') || ''); } catch {}
+    if (backend && (backend.protocol === 'https:' || (backend.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(backend.hostname)))) return { base: backend.href.replace(/\/$/, ''), key: '', name, as, origin: backend.origin };
+    return null;
+  }
+
+  const link = parse();
+  let token = '';
+  try { token = localStorage.getItem('cl-token') || ''; if (!token) { token = crypto.randomUUID(); localStorage.setItem('cl-token', token); } } catch { token = crypto.randomUUID(); }
+  const call = async (method, path, body) => {
+    const res = await fetch(link.base + path, { method, headers: { 'Content-Type': 'application/json', 'X-Comment-Token': token, ...(link.key ? { 'X-Layer-Key': link.key } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed.'), { status: res.status });
+    return data;
+  };
+
+  let all = [];
+  let aimed = false;
+  let rounds = [];
+  let round = '';
+  let me = link ? link.as : '';
+  let who = me ? 'me' : 'all';
+  const assigned = c => c.assignees || [];
+  // Hosted layers key a page as host + path; a self-hosted backend keys it as a path on its own site.
+  const pageUrl = p => p.startsWith('/') ? (link.origin ? link.origin + p : '') : 'https://' + p;
+
+  function render() {
+    const inRound = all.filter(c => c.version === round).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const numbers = new Map();
+    const perPage = {};
+    inRound.forEach(c => { perPage[c.page] = (perPage[c.page] || 0) + 1; numbers.set(c.id, perPage[c.page]); });
+    const matches = c => who === 'all' ? true : who === 'none' ? !assigned(c).length : assigned(c).includes(me);
+    const open = list => list.filter(c => !c.resolved).length;
+
+    const filter = (key, label, count) => el('button', { class: 'cll-filter', type: 'button', 'aria-pressed': String(who === key), onclick: () => { who = key; render(); } }, [label, el('span', { text: String(count) })]);
+    $('filters').replaceChildren(
+      ...(me ? [filter('me', 'For @' + me, open(inRound.filter(c => assigned(c).includes(me))))] : []),
+      filter('all', 'Everyone', open(inRound)),
+      filter('none', 'Unassigned', open(inRound.filter(c => !assigned(c).length)))
+    );
+
+    const handles = [...new Set(all.flatMap(assigned))].sort();
+    if (me && !handles.includes(me)) handles.unshift(me);
+    $('me').replaceChildren(el('option', { value: '', text: 'Choose…' }), ...handles.map(h => el('option', { value: h, text: '@' + h, selected: h === me ? '' : null })));
+    $('me').parentNode.hidden = !handles.length;
+    $('round').replaceChildren(...rounds.slice().reverse().map(r => el('option', { value: r.id, text: `${r.label} (${r.count})`, selected: r.id === round ? '' : null })));
+
+    const shown = inRound.filter(matches);
+    const list = $('list');
+    list.replaceChildren();
+    if (!shown.length) {
+      list.append(el('p', { class: 'cll-empty', text: who === 'me' ? `Nothing in this round is assigned to @${me}. Try Everyone.` : who === 'none' ? 'Every note in this round is assigned to someone.' : 'No notes in this round yet.' }));
+      return;
+    }
+    // Open notes first within each page, so what still needs doing is at the top.
+    const pages = [...new Set(shown.map(c => c.page))];
+    pages.forEach(p => {
+      const notes = shown.filter(c => c.page === p).sort((a, b) => Number(a.resolved) - Number(b.resolved));
+      const url = pageUrl(p);
+      list.append(el('div', { class: 'cll-page' }, [url ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: p }) : el('span', { text: p }), el('span', { text: open(notes) ? `${open(notes)} open` : 'all resolved' })]));
+      notes.forEach(c => {
+        const mine = !!me && assigned(c).includes(me);
+        const toggle = el('button', { type: 'button', text: c.resolved ? 'Reopen' : 'Mark resolved', onclick: async () => {
+          toggle.disabled = true;
+          try { Object.assign(c, await call('PATCH', `/comments/${c.id}`, { resolved: !c.resolved, by: me ? '@' + me : undefined })); render(); }
+          catch (err) { toggle.disabled = false; toggle.textContent = err.message; }
+        } });
+        list.append(el('article', { id: 'note-' + c.id, class: 'cll-note' + (mine && !c.resolved ? ' is-mine' : '') + (c.resolved ? ' is-done' : '') + (c.id === link.note ? ' is-target' : '') }, [
+          el('span', { class: 'cll-n', text: String(numbers.get(c.id)), title: 'The number on this note\'s pin' }),
+          el('div', {}, [
+            el('p', { class: 'cll-meta' }, [el('b', { text: c.author }), ' · ' + when(c.createdAt) + (c.resolved ? ' · resolved' : '')]),
+            el('p', { class: 'cll-text', text: c.text }),
+            ...(c.snippet || c.tag ? [el('p', { class: 'cll-on' }, ['About ', ...(c.tag ? [el('code', { text: '<' + c.tag + '>' }), ' '] : []), ...(c.snippet ? ['“' + c.snippet + '”'] : [])])] : []),
+            ...(assigned(c).length ? [el('div', { class: 'cll-chips' }, assigned(c).map(h => el('span', { class: 'cll-chip' + (h === me ? ' is-me' : ''), text: '@' + h })))] : []),
+            // With the extension on that site the link also opens the note's pin; without it, it is just the page.
+            el('div', { class: 'cll-actions' }, [...(url ? [el('a', { href: `${url}#cl-${c.id}`, target: '_blank', rel: 'noopener noreferrer', text: 'Open the page' })] : []), toggle])
+          ])
+        ]));
+      });
+    });
+  }
+
+  async function load() {
+    try {
+      const [list, info] = await Promise.all([call('GET', '/comments'), call('GET', '/versions')]);
+      all = list;
+      rounds = info.versions;
+      if (!rounds.some(r => r.id === round)) round = info.current;
+      // A link to one note opens on it: its round, everyone's notes, scrolled into view. Once, so later reloads leave the filters alone.
+      const target = !aimed && link.note ? all.find(c => c.id === link.note) : null;
+      if (target) { round = target.version; who = 'all'; }
+      $('state').hidden = true;
+      $('controls').hidden = false;
+      $('foot').hidden = false;
+      render();
+      if (target) { aimed = true; const at = document.getElementById('note-' + target.id); if (at) at.scrollIntoView({ block: 'center' }); }
+    } catch (err) {
+      if (err.status === 403 || err.status === 404) fail('This link no longer opens a layer.', 'The layer may have expired (layers are removed 30 days after their last change) or been deleted. Ask whoever sent the link for a new one.');
+      else fail('The notes could not be loaded.', 'Check your connection and reload the page.');
+    }
+  }
+
+  if (!link) {
+    fail('This link is missing its layer.', 'A complete link has the layer and key after the # sign. Ask whoever sent it to copy it again.');
+  } else {
+    $('title').textContent = link.name || 'Review notes';
+    $('lede').replaceChildren(...(link.as ? ['Notes for ', el('b', { text: '@' + link.as }), ' come first. Open the page a note is about, make the change, then mark it resolved.'] : ['Every note on this layer, by page. Open the page a note is about, make the change, then mark it resolved.']));
+    $('join-link').href = '/join' + location.hash;
+    $('round').addEventListener('change', e => { round = e.target.value; render(); });
+    $('me').addEventListener('change', e => { me = cleanHandle(e.target.value); who = me ? 'me' : 'all'; render(); });
+    load();
+    // Pick up teammates' changes when the tab comes back, without polling in the background.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+{
+  "display_information": {
+    "name": "CommentLayer",
+    "description": "Review notes pinned to any web page, assigned to the people who need to act on them.",
+    "background_color": "#1f1c1f",
+    "long_description": "CommentLayer puts review notes on the page itself: click the thing that should change and say what's wrong. This app connects a CommentLayer review layer to a Slack channel. When a note is assigned to someone with @name, the channel gets a message with a button to open the page and a button to mark the note resolved, and the person assigned gets a direct message from the bot. Type /commentlayer to see the open notes assigned to you, and /commentlayer iam yourname to tell the bot which handle is yours. The app asks for three permissions: posting to the one channel you pick at install, sending direct messages as the bot, and the /commentlayer command. It does not read messages, channels or your member list."
+  },
+  "features": {
+    "app_home": {
+      "home_tab_enabled": false,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": true
+    },
+    "bot_user": {
+      "display_name": "CommentLayer",
+      "always_online": false
+    },
+    "slash_commands": [
+      {
+        "command": "/commentlayer",
+        "url": "https://commentlayer.summitml.com/slack/commands",
+        "description": "Your open review notes",
+        "usage_hint": "[layers | who | iam name | link name @person | unlink name | help]",
+        "should_escape": true
+      }
+    ]
+  },
+  "oauth_config": {
+    "redirect_urls": [
+      "https://commentlayer.summitml.com/slack/oauth"
+    ],
+    "scopes": {
+      "bot": [
+        "incoming-webhook",
+        "chat:write",
+        "commands"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://commentlayer.summitml.com/slack/events",
+      "bot_events": [
+        "app_uninstalled",
+        "tokens_revoked"
+      ]
+    },
+    "interactivity": {
+      "is_enabled": true,
+      "request_url": "https://commentlayer.summitml.com/slack/interact"
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

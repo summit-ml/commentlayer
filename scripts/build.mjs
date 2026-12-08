@@ -10,7 +10,7 @@ const dist = path.join(root, "extension/dist");
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 cpSync(path.join(root, "extension/src"), dist, { recursive: true, filter: (src) => !src.endsWith(".ts") });
-await build({ entryPoints: [path.join(root, "extension/src/background.ts")], bundle: true, format: "esm", target: "chrome120", outfile: path.join(dist, "background.js"), logLevel: "silent" });
+await build({ entryPoints: [path.join(root, "extension/src/background.ts")], bundle: true, format: "esm", target: "chrome120", outfile: path.join(dist, "background.js"), logLevel: "silent", define: { __HOSTED_API__: JSON.stringify((process.env.COMMENTLAYER_API || "").replace(/\/$/, "")) } });
 cpSync(path.join(root, "client"), dist, { recursive: true });
 
 mkdirSync(path.join(root, "worker/public"), { recursive: true });

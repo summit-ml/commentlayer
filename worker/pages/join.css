@@ -218,3 +218,10 @@
 /* ── the Join button: nothing is joined until the visitor asks ───────── */
 .clj-ready small { display: block; margin-top: 14px; color: var(--hn-ink-muted); font-size: 0.85rem; line-height: 1.5; }
 .clj-ready .hn-btn { cursor: pointer; }
+
+/* personal invites: who the link is for, the button to their notes, and the no-install list */
+.clj-as { margin: -8px 0 22px; padding: 10px 12px; border-left: 2px solid var(--hn-magenta-soft); border-radius: 0 8px 8px 0; background: rgba(240, 239, 235, 0.05); color: var(--hn-ink-soft); font-size: 0.92rem; line-height: 1.5; }
+.clj-as b { color: var(--hn-ink); font-family: var(--font-code); font-weight: 600; }
+.clj-ok p { color: var(--hn-ink-muted); margin: 0 0 14px; line-height: 1.5; }
+.clj-alt { margin: 22px 0 0; color: var(--hn-ink-muted); font-size: 0.88rem; line-height: 1.5; }
+.clj-alt a { color: var(--hn-ink); text-decoration: underline; text-decoration-color: var(--hn-magenta-soft); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }

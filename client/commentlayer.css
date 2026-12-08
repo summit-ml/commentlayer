@@ -205,5 +205,48 @@ body:has(> .cl-layer.cl-on) .cl-ui button, body:has(> .cl-layer.cl-on) .cl-ui a,
 .cl-vote-btn svg { display: block; }
 .cl-vote-btn:hover { color: var(--cl-fg); border-color: var(--cl-fg-soft); }
 .cl-vote-btn.is-mine { color: var(--cl-accent); border-color: var(--cl-accent); background: color-mix(in srgb, var(--cl-accent) 12%, transparent); }
+/* ── assignment: handles, the @ picker, filters and the team list ─────── */
+.cl-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.cl-chip { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border: 1px solid var(--cl-surface-line); border-radius: 999px; background: transparent; color: var(--cl-fg-soft); font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.cl-chip.is-me { color: var(--cl-accent); border-color: var(--cl-accent); background: color-mix(in srgb, var(--cl-accent) 12%, transparent); }
+.cl-chip-x { all: unset; cursor: pointer; padding: 0 1px 0 2px; font: 400 14px/1 var(--cl-font); color: inherit; opacity: .7; }
+.cl-chip-x:hover, .cl-chip-x:focus-visible { opacity: 1; }
+button.cl-chip-add { cursor: pointer; border-style: dashed; font-family: var(--cl-font); transition: color 140ms, border-color 140ms; }
+button.cl-chip-add:hover { color: var(--cl-fg); border-color: var(--cl-fg-soft); }
+.cl-assign { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: -4px 0 10px; }
+.cl-assign-draft { margin: 8px 0 0; }
+.cl-assign-draft:empty { display: none; }
+.cl-assign-label { font-size: 11.5px; color: var(--cl-surface-muted); margin-right: 2px; }
+.cl-assign-input { width: 120px; height: 22px; padding: 0 8px; border: 1px solid var(--cl-surface-line); border-radius: 999px; background: var(--cl-surface-soft); color: var(--cl-surface-fg); font: 12px/1 var(--cl-font); }
+.cl-field { position: relative; }
+.cl-suggest { position: absolute; left: 0; right: 0; top: calc(100% - 2px); z-index: 2; display: flex; flex-direction: column; padding: 4px; background: var(--cl-surface); border: 1px solid var(--cl-surface-line); border-radius: 10px; box-shadow: 0 14px 34px rgba(0, 0, 0, .35); }
+.cl-suggest[hidden] { display: none; }
+.cl-suggest-item { text-align: left; padding: 6px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--cl-surface-fg); font: 12.5px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+.cl-suggest-item:hover, .cl-suggest-item.is-active { background: var(--cl-surface-soft); }
+.cl-suggest-item.is-active { color: var(--cl-accent); }
+.cl-peek-mine, .cl-drawer .cl-item-mine { box-shadow: inset 2px 0 0 var(--cl-accent); }
+.cl-tab .cl-mine { margin-left: 2px; padding: 3px 7px; border-radius: 999px; background: var(--cl-accent); color: var(--cl-accent-fg); font: 700 10.5px/1 var(--cl-font); white-space: nowrap; }
+.cl-drawer .cl-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 18px 12px; }
+.cl-drawer .cl-filter { font: 500 12px/1 var(--cl-font); border: 1px solid transparent; border-radius: 999px; padding: 6px 10px; background: transparent; color: var(--cl-fg-soft); cursor: pointer; transition: color 140ms, background 140ms; }
+.cl-drawer .cl-filter:hover { color: var(--cl-fg); background: var(--cl-surface-soft); }
+.cl-drawer .cl-filter.is-active { color: var(--cl-fg); background: var(--cl-surface-soft); border-color: var(--cl-surface-line); }
+.cl-drawer .cl-group-mine .cl-group-name { color: var(--cl-accent); }
+.cl-team { margin: 14px 18px 4px; padding: 10px 12px 8px; border: 1px solid var(--cl-surface-line); border-radius: 12px; background: var(--cl-surface-soft); }
+.cl-team-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.cl-team .cl-send { font: 600 12px/1 var(--cl-font); border: 0; border-radius: 999px; padding: 7px 11px; background: var(--cl-accent); color: var(--cl-accent-fg); cursor: pointer; transition: filter 140ms; }
+.cl-team .cl-send:hover { filter: brightness(1.1); }
+.cl-team-hint { margin: 6px 0 4px; font-size: 12.5px; line-height: 1.45; color: var(--cl-fg-soft); }
+.cl-team-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid var(--cl-surface-line); }
+.cl-team-who { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; border: 0; background: transparent; padding: 2px 0; color: var(--cl-fg); font: 600 12.5px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+.cl-team-who:hover { text-decoration: underline; }
+.cl-team-who.is-me { color: var(--cl-accent); }
+.cl-team-count { font-size: 11.5px; color: var(--cl-fg-soft); white-space: nowrap; }
+.cl-team-copy { font: 500 11.5px/1 var(--cl-font); border: 1px solid var(--cl-surface-line); border-radius: 999px; padding: 5px 9px; background: transparent; color: var(--cl-fg); cursor: pointer; white-space: nowrap; transition: border-color 140ms, background 140ms; }
+.cl-team-copy:hover { border-color: var(--cl-accent); background: var(--cl-surface-soft); }
+.cl-team-you { margin-top: 2px; padding-top: 7px; border-top: 1px solid var(--cl-surface-line); font-size: 11.5px; color: var(--cl-fg-soft); }
+.cl-team-you b { color: var(--cl-fg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+.cl-team-you button { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.cl-team-you button:hover { color: var(--cl-fg); }
+.cl-menu .cl-menu-note { padding: 8px 10px; font-size: 12px; line-height: 1.4; color: var(--cl-fg-soft); }
 /* text fields: one focus treatment in the theme color, instead of each browser's default ring */
-.cl-pop textarea:focus, .cl-name-form input:focus, .cl-theme-row input[type="text"]:focus { outline: 0; border-color: var(--cl-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cl-accent) 25%, transparent); }
+.cl-pop textarea:focus, .cl-assign-input:focus, .cl-name-form input:focus, .cl-theme-row input[type="text"]:focus { outline: 0; border-color: var(--cl-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cl-accent) 25%, transparent); }

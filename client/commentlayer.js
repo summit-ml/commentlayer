@@ -11,7 +11,7 @@ function init(cfg) {
   // stays out, so a tag that ships to production by mistake does nothing. "*.example.com" matches subdomains.
   const hosts = String((script && script.dataset.hosts) || cfg.hosts || '').toLowerCase().split(',').map(h => h.trim()).filter(Boolean);
   if (hosts.length && !hosts.some(h => h === location.hostname || h === location.host || (h.startsWith('*.') && location.hostname.endsWith(h.slice(1))))) return;
-  const VERSION = '0.1.0';
+  const VERSION = '0.3.0';
   const ABOUT_URL = 'https://summitml.com/products/open-source#commentlayer';
   const REPO_URL = 'https://github.com/summit-ml/commentlayer';
   const BASE = (scriptApi || cfg.api || '/api/commentlayer').replace(/\/$/, '');
@@ -42,6 +42,26 @@ function init(cfg) {
   };
   const adminFailed = err => { if (/admin/i.test(err.message)) { admin = ''; ls.set('cl-admin', ''); toast("That admin token didn't work."); } else toast(err.message); };
   let name = ls.get('cl-name') || '';
+  // ── assignment: "@jake" in a note assigns it to jake. A handle is a label, not a login: each browser says which one it answers to. ──
+  const cleanHandle = v => { const h = String(v || '').trim().replace(/^@/, '').toLowerCase(); return /^[a-z0-9][a-z0-9_-]{0,29}$/.test(h) ? h : ''; };
+  // Kept in step with MENTION in src/core.ts: an @ inside an email address or a URL is not a mention.
+  const MENTION = /(^|[^A-Za-z0-9._%+\/-])@([A-Za-z0-9][A-Za-z0-9_-]{0,29})(?![A-Za-z0-9_-])/g;
+  const handlesIn = text => [...new Set(Array.from(String(text).matchAll(MENTION), m => m[2].toLowerCase()))];
+  const handleOfName = n => cleanHandle(String(n || '').trim().split(/\s+/)[0].replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30));
+  // A personal link ends in #cl-as=<handle>: whoever opens it answers to that handle here, and lands on their list.
+  const asMatch = location.hash.match(/^#cl-as=([A-Za-z0-9_-]{1,30})$/);
+  if (asMatch) { if (cleanHandle(asMatch[1])) ls.set('cl-handle', cleanHandle(asMatch[1])); history.replaceState(null, '', location.pathname + location.search); }
+  let handle = cleanHandle(ls.get('cl-handle'));
+  // Until someone picks a handle, the first word of their name stands in, so "Jake R." already answers to @jake.
+  const me = () => handle || handleOfName(name);
+  const assigned = c => c.assignees || [];
+  const forMe = c => { const h = me(); return !!h && assigned(c).includes(h); };
+  const mineOpen = c => forMe(c) && !c.resolved;
+  const byCreated = (a, b) => a.createdAt.localeCompare(b.createdAt);
+  // '' is everyone, '*me' and '*none' are the two fixed filters, anything else is one person's handle.
+  let who = '';
+  const matchesWho = c => who === '' ? true : who === '*none' ? !assigned(c).length : assigned(c).includes(who === '*me' ? me() : who);
+  let slack = null;
   let mode = ss.get('cl-mode') === 'on';
   let comments = [];
   let all = [];
@@ -167,6 +187,68 @@ function init(cfg) {
     return dot;
   }
 
+  const chip = h => el('span', { class: 'cl-chip' + (h === me() ? ' is-me' : ''), text: '@' + h });
+  const chipRow = c => assigned(c).length ? [el('span', { class: 'cl-chips' }, assigned(c).map(chip))] : [];
+  // Everyone a note could go to: handles already assigned in any round, the people who have written notes, and you.
+  function team() {
+    const map = new Map();
+    const add = h => { if (h && !map.has(h)) map.set(h, { handle: h, open: 0, total: 0, assigned: false }); return map.get(h); };
+    all.forEach(c => {
+      assigned(c).forEach(h => { const p = add(h); p.assigned = true; if (c.version === view) { p.total++; if (!c.resolved) p.open++; } });
+      add(handleOfName(c.author));
+    });
+    add(me());
+    return [...map.values()].sort((a, b) => b.open - a.open || a.handle.localeCompare(b.handle));
+  }
+  function askHandle() {
+    const v = prompt('Your handle on this layer. Notes assigned to it show first in your list.', me());
+    if (v === null) return false;
+    const h = cleanHandle(v);
+    if (!h) { toast('A handle is letters, numbers, dashes or underscores, like jake or design.'); return false; }
+    handle = h; ls.set('cl-handle', h);
+    return true;
+  }
+  const copyText = async (text, note) => { try { await navigator.clipboard.writeText(text); toast(note); } catch { prompt('Copy this', text); } };
+
+  // Suggests handles while "@…" is being typed in a note. Arrow keys move, Enter or Tab picks, Escape closes just the list.
+  function mentionAssist(ta, onChange) {
+    const box = el('div', { class: 'cl-suggest', role: 'listbox', 'aria-label': 'Assign to' });
+    box.hidden = true;
+    let items = [], index = 0, start = -1;
+    const close = () => { box.hidden = true; items = []; start = -1; };
+    const pick = h => {
+      const caret = ta.selectionStart;
+      ta.value = ta.value.slice(0, start) + '@' + h + ' ' + ta.value.slice(caret).replace(/^ /, '');
+      const pos = start + h.length + 2;
+      ta.setSelectionRange(pos, pos);
+      close(); ta.focus(); onChange();
+    };
+    const draw = () => {
+      box.replaceChildren(...items.map((h, i) => el('button', { class: 'cl-suggest-item' + (i === index ? ' is-active' : ''), type: 'button', role: 'option', 'aria-selected': String(i === index), text: '@' + h, onmousedown: e => { e.preventDefault(); pick(h); } })));
+      box.hidden = !items.length;
+    };
+    const update = () => {
+      const before = ta.value.slice(0, ta.selectionStart);
+      const m = before.match(/(^|[^A-Za-z0-9._%+\/-])@([A-Za-z0-9_-]{0,30})$/);
+      if (!m) { close(); return; }
+      start = before.length - m[2].length - 1;
+      const q = m[2].toLowerCase();
+      items = team().map(p => p.handle).filter(h => h.startsWith(q) && h !== q).slice(0, 6);
+      index = 0;
+      draw();
+    };
+    ta.addEventListener('input', () => { update(); onChange(); });
+    ta.addEventListener('click', update);
+    ta.addEventListener('blur', () => setTimeout(close, 150));
+    ta.addEventListener('keydown', e => {
+      if (box.hidden) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); index = (index + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; draw(); }
+      else if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') { e.preventDefault(); pick(items[index]); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    return box;
+  }
+
   const when = iso => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const pageLabel = p => p === '/' ? 'Home' : (p.replace(/^\//, '').split('/').filter(Boolean).map(s => s.replace(/-/g, ' ')).join(' / ') || 'Home').replace(/^\w/, c => c.toUpperCase());
   let toastTimer;
@@ -262,8 +344,8 @@ function init(cfg) {
     const focusName = wantNameFocus || !!(active && bar.contains(active) && active.closest('.cl-name-form'));
     wantNameFocus = false;
     bar.replaceChildren();
-    const here = comments.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const open = here.filter(c => !c.resolved).length;
+    // Numbers follow the pins (oldest first); the open notes assigned to this reviewer are listed first.
+    const here = comments.slice().sort(byCreated).map((c, i) => ({ c, n: i + 1 })).sort((a, b) => mineOpen(b.c) - mineOpen(a.c));
     bar.dataset.on = mode ? 'true' : 'false';
 
     const head = el('div', { class: 'cl-head' });
@@ -286,11 +368,12 @@ function init(cfg) {
 
     const list = el('div', { class: 'cl-peek-list' });
     if (!here.length) list.append(el('div', { class: 'cl-peek-empty', text: mode ? 'No notes on this page yet. Click anything to leave one.' : 'No notes on this page yet.' }));
-    here.forEach((c, i) => list.append(el('a', { class: 'cl-peek' + (c.resolved ? ' cl-peek-resolved' : ''), href: '#cl-' + c.id, onclick: e => { e.preventDefault(); bar.classList.remove('is-open'); focusComment(c.id); } }, [
-      el('span', { class: 'cl-peek-n', text: String(i + 1) }),
+    here.forEach(({ c, n }) => list.append(el('a', { class: 'cl-peek' + (c.resolved ? ' cl-peek-resolved' : '') + (mineOpen(c) ? ' cl-peek-mine' : ''), href: '#cl-' + c.id, onclick: e => { e.preventDefault(); bar.classList.remove('is-open'); focusComment(c.id); } }, [
+      el('span', { class: 'cl-peek-n', text: String(n) }),
       el('span', { class: 'cl-peek-body' }, [
         el('span', { class: 'cl-peek-who' }, [el('b', { text: c.author }), ' · ' + when(c.createdAt)]),
         el('span', { class: 'cl-peek-text', text: c.text }),
+        ...chipRow(c),
         reactionRow(c)
       ])
     ])));
@@ -397,6 +480,7 @@ function init(cfg) {
         const votes = c.votes || {};
         const meta = [c.author, when(c.createdAt), c.resolved ? 'resolved' : 'open'];
         if (votes.up) meta.push(votes.up + ' up'); if (votes.down) meta.push(votes.down + ' down');
+        if (assigned(c).length) meta.push('for ' + assigned(c).map(h => '@' + h).join(' '));
         lines.push(`${i + 1}. **${what}** · ${meta.join(' · ')}`, `   > ${c.text.replace(/\n/g, '\n   > ')}`, `   selector: \`${c.selector}\` · at ${pct(c.x)}, ${pct(c.y)}` + (c.vw && c.vh ? ` · viewport ${c.vw}×${c.vh}` : ''), '');
       });
     });
@@ -451,6 +535,8 @@ function init(cfg) {
       (viewingOld() ? roundLabel(view) : 'Comments') + ' ',
       el('span', { class: 'cl-count', text: `(${open})` })
     ]);
+    const mine = all.filter(c => c.version === view && mineOpen(c)).length;
+    if (mine) tab.append(el('span', { class: 'cl-mine', text: mine + ' for you', title: `${mine} open ${mine === 1 ? 'note' : 'notes'} assigned to @${me()} in this round` }));
     return tab;
   }
 
@@ -499,15 +585,15 @@ function init(cfg) {
     if (c.version !== currentVersion) pop.append(el('div', { style: 'margin-bottom:8px' }, [el('span', { class: 'cl-round-pill', text: roundLabel(c.version) })]));
     if (c.resolved) pop.append(el('div', { style: 'margin-bottom:8px' }, [el('span', { class: 'cl-resolved-tag', text: 'Resolved' })]));
     const text = el('p', { class: 'cl-text', text: c.text });
-    pop.append(text, reactionRow(c));
+    pop.append(text, assignRow(c), reactionRow(c));
     const actions = el('div', { class: 'cl-actions' });
     actions.append(el('button', { type: 'button', text: c.resolved ? 'Reopen' : 'Resolve', onclick: async () => {
-      try { const u = await api('PATCH', `${API}/${c.id}`, { resolved: !c.resolved }); Object.assign(c, u); await refresh(); closePop(); toast(u.resolved ? 'Marked resolved.' : 'Reopened.'); } catch (err) { toast(err.message); }
+      try { const u = await api('PATCH', `${API}/${c.id}`, { resolved: !c.resolved, by: name || undefined }); Object.assign(c, u); await refresh(); closePop(); toast(u.resolved ? 'Marked resolved.' : 'Reopened.'); } catch (err) { toast(err.message); }
     } }));
     if (c.mine) {
       actions.append(el('button', { type: 'button', text: 'Edit', onclick: () => {
         const ta = el('textarea', { maxlength: '4000' }); ta.value = c.text;
-        text.replaceWith(ta); actions.replaceChildren(
+        text.replaceWith(el('div', { class: 'cl-field' }, [ta, mentionAssist(ta, () => {})])); actions.replaceChildren(
           el('button', { class: 'cl-primary', type: 'button', text: 'Save', onclick: async () => {
             const v = ta.value.trim(); if (!v) return;
             try { const u = await api('PATCH', `${API}/${c.id}`, { text: v }); Object.assign(c, u); await refresh(); openPop(c, layer.querySelector(`[data-id="${c.id}"]`)); toast('Comment updated.'); } catch (err) { toast(err.message); }
@@ -527,6 +613,49 @@ function init(cfg) {
     placePop(pop, parseFloat(pin.style.left), parseFloat(pin.style.top));
   }
 
+  // Who a note is for. Anyone on the layer can add or remove a person, the same as resolving.
+  function assignRow(c) {
+    const row = el('div', { class: 'cl-assign' });
+    const list = assigned(c);
+    const save = async next => {
+      try {
+        Object.assign(c, await api('PATCH', `${API}/${c.id}`, { assignees: next, by: name || undefined }));
+        await refresh();
+        if (drawer) await openDrawer();
+        const fresh = comments.find(x => x.id === c.id);
+        const pin = layer.querySelector(`[data-id="${c.id}"]`);
+        if (fresh && pin) openPop(fresh, pin);
+      } catch (err) { toast(err.message); }
+    };
+    if (list.length) row.append(el('span', { class: 'cl-assign-label', text: 'For' }));
+    list.forEach(h => row.append(el('span', { class: 'cl-chip' + (h === me() ? ' is-me' : '') }, ['@' + h, el('button', { class: 'cl-chip-x', type: 'button', text: '×', title: 'Unassign @' + h, 'aria-label': 'Unassign @' + h, onclick: () => save(list.filter(x => x !== h)) })])));
+    const add = el('button', { class: 'cl-chip cl-chip-add', type: 'button', text: list.length ? '+' : '+ Assign', title: 'Assign this note to someone', 'aria-label': 'Assign this note to someone', onclick: () => {
+      const options = el('datalist', { id: 'cl-team-' + c.id }, team().filter(p => !list.includes(p.handle)).map(p => el('option', { value: '@' + p.handle })));
+      const input = el('input', { class: 'cl-assign-input', type: 'text', placeholder: '@name', maxlength: '31', list: options.id, 'aria-label': 'Assign to', autocomplete: 'off' });
+      let done = false;
+      const commit = () => {
+        if (done) return;
+        const raw = input.value.trim();
+        if (!raw) { done = true; input.replaceWith(add); options.remove(); return; }
+        const h = cleanHandle(raw);
+        if (!h) { toast('A handle is letters, numbers, dashes or underscores, like jake or design.'); return; }
+        done = true;
+        if (list.includes(h)) { input.replaceWith(add); options.remove(); return; }
+        save([...list, h]);
+      };
+      input.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); input.value = ''; commit(); }
+      });
+      input.addEventListener('change', commit);
+      input.addEventListener('blur', () => setTimeout(commit, 150));
+      add.replaceWith(input, options);
+      input.focus();
+    } });
+    row.append(add);
+    return row;
+  }
+
   function openNew(e) {
     closePop();
     if (viewingOld()) { toast('You are viewing ' + roundLabel(view) + '. Switch back to ' + roundLabel(currentVersion) + ' to add comments.'); return; }
@@ -543,7 +672,10 @@ function init(cfg) {
     layer.append(pin);
     const pop = el('div', { class: 'cl-pop cl-ui', onclick: ev => ev.stopPropagation() });
     const meta = el('div', { class: 'cl-meta' }); meta.append(el('b', { text: name }), el('span', { text: 'New comment' }));
-    const ta = el('textarea', { placeholder: 'What should change here?', maxlength: '4000' });
+    const ta = el('textarea', { placeholder: 'What should change here? Type @ to assign it.', maxlength: '4000' });
+    const assigns = el('div', { class: 'cl-assign cl-assign-draft' });
+    const showAssigns = () => { const hs = handlesIn(ta.value); assigns.replaceChildren(...(hs.length ? [el('span', { class: 'cl-assign-label', text: 'Assigns to' }), ...hs.map(chip)] : [])); };
+    const suggest = mentionAssist(ta, showAssigns);
     const actions = el('div', { class: 'cl-actions' }, [
       el('button', { class: 'cl-primary', type: 'button', text: 'Post', onclick: async () => {
         const v = ta.value.trim(); if (!v) { ta.focus(); return; }
@@ -551,7 +683,7 @@ function init(cfg) {
       } }),
       el('button', { type: 'button', text: 'Cancel', onclick: closePop })
     ]);
-    pop.append(meta, ta, actions);
+    pop.append(meta, el('div', { class: 'cl-field' }, [ta, suggest]), assigns, actions);
     layer.append(pop);
     activePop = pop;
     placePop(pop, e.pageX, e.pageY);
@@ -564,13 +696,20 @@ function init(cfg) {
   async function openDrawer() {
     closeDrawer();
     await refresh();
-    const shown = all.filter(c => c.version === view);
+    const round = all.filter(c => c.version === view);
+    if (who !== '' && who !== '*me' && who !== '*none' && !round.some(c => assigned(c).includes(who))) who = '';
+    const shown = round.filter(matchesWho);
+    // A note keeps the number its pin has on the page, whichever filter is on.
+    const pinNumber = new Map();
+    const perPage = {};
+    round.slice().sort(byCreated).forEach(c => { perPage[c.page] = (perPage[c.page] || 0) + 1; pinNumber.set(c.id, perPage[c.page]); });
+    if (slack === null) { slack = { supported: false, configured: false }; refreshSlack(); }
     drawer = el('aside', { class: 'cl-drawer cl-ui', role: 'dialog', 'aria-label': 'All comments' });
 
     const head = el('div', { class: 'cl-drawer-head' }, [
       el('div', { class: 'cl-drawer-title' }, [
         el('span', { class: 'cl-kicker', text: 'All comments' }),
-        el('h2', {}, [roundLabel(view) + ' ', el('span', { class: 'cl-count', text: `(${shown.length})` })])
+        el('h2', {}, [roundLabel(view) + ' ', el('span', { class: 'cl-count', text: `(${round.length})` })])
       ]),
       el('span', { class: 'cl-drawer-tools' }, [
         shareControl(),
@@ -593,7 +732,7 @@ function init(cfg) {
         ])));
       pick.append(openMenu);
       pickBtn.setAttribute('aria-expanded', 'true');
-    } }, [el('span', { class: 'cl-round-pick-label', text: roundLabel(view) }), el('span', { class: 'cl-count', text: String(shown.length) }), chev]);
+    } }, [el('span', { class: 'cl-round-pick-label', text: roundLabel(view) }), el('span', { class: 'cl-count', text: String(round.length) }), chev]);
     pick.append(pickBtn);
     rounds.append(pick, el('button', { type: 'button', class: 'cl-round-new', text: '+ New round', title: admin ? 'Start a new review round' : 'Needs the admin token', onclick: async () => {
       if (!ensureAdmin()) return;
@@ -602,40 +741,63 @@ function init(cfg) {
       try { const r = await api('POST', VERSIONS, { label: label.trim() || undefined }); await refresh(); setView(r.id); await openDrawer(); toast(r.label + ' started. Older comments are stored under their own rounds.'); } catch (err) { adminFailed(err); }
     } }));
 
+    const openCount = list => list.filter(c => !c.resolved).length;
+    const filterBtn = (key, label, count) => el('button', { class: 'cl-filter' + (who === key ? ' is-active' : ''), type: 'button', 'aria-pressed': String(who === key), onclick: () => {
+      if (key === '*me' && !me() && !askHandle()) return;
+      who = key; openDrawer();
+    } }, [label + ' ', el('span', { class: 'cl-count', text: String(count) })]);
+    const filters = el('div', { class: 'cl-filters', role: 'group', 'aria-label': 'Whose notes to show' }, [
+      filterBtn('', 'Everyone', openCount(round)),
+      filterBtn('*me', 'For you', openCount(round.filter(forMe))),
+      filterBtn('*none', 'Unassigned', openCount(round.filter(c => !assigned(c).length)))
+    ]);
+    if (who !== '' && who !== '*me' && who !== '*none') filters.append(filterBtn(who, '@' + who, openCount(round.filter(c => assigned(c).includes(who)))));
+
     const body = el('div', { class: 'cl-drawer-body' });
+    body.append(teamBox());
     if (viewingOld()) body.append(el('p', { class: 'cl-round-note', text: 'An earlier round. Its pins show on the page while you view it; new comments go to ' + roundLabel(currentVersion) + '.' }));
-    if (!shown.length) body.append(el('p', { class: 'cl-empty', text: viewingOld() ? 'No comments in this round.' : 'No comments in this round yet. Turn commenting on and click anything on a page.' }));
+    if (!shown.length) body.append(el('p', { class: 'cl-empty', text: who === '*me' ? `Nothing in this round is assigned to @${me()}.` : who === '*none' ? 'Every note in this round is assigned to someone.' : who ? `Nothing in this round is assigned to @${who}.` : viewingOld() ? 'No comments in this round.' : 'No comments in this round yet. Turn commenting on and click anything on a page.' }));
+    // Page keys are paths on an embed and host + path through the extension; both must become real URLs.
+    const hrefOf = p => p.startsWith('/') ? p : '//' + p;
+    const itemRow = (c, withPage) => {
+      const p = c.page;
+      const item = el('a', { class: 'cl-item' + (c.resolved ? ' cl-item-resolved' : '') + (mineOpen(c) ? ' cl-item-mine' : ''), href: `${hrefOf(p)}#cl-${c.id}`, title: p === page ? 'Show this pin' : 'Open the page and show this pin', onclick: e => {
+        if (p !== page) return;
+        e.preventDefault(); closeDrawer(); focusComment(c.id);
+      } }, [
+        el('span', { class: 'cl-peek-n', text: String(pinNumber.get(c.id) || '') }),
+        el('span', { class: 'cl-item-body' }, [
+          el('span', { class: 'cl-peek-who' }, [el('b', { text: c.author }), ' · ' + when(c.createdAt) + (c.resolved ? ' · resolved' : '') + (withPage ? ' · ' + (p === page ? 'this page' : pageLabel(p)) : '')]),
+          el('span', { class: 'cl-item-text', text: c.text }),
+          ...chipRow(c),
+          reactionRow(c)
+        ])
+      ]);
+      if (c.mine) item.append(el('button', { class: 'cl-item-delete', type: 'button', text: 'Delete', 'aria-label': 'Delete this comment', onclick: async e => {
+        e.preventDefault(); e.stopPropagation();
+        if (!confirm('Delete this comment?')) return;
+        try { await api('DELETE', `${API}/${c.id}`); closePop(); await openDrawer(); toast('Comment deleted.'); } catch (err) { toast(err.message); }
+      } }));
+      return item;
+    };
+    // With everyone showing, the open notes assigned to this reviewer come first, across pages; the rest follow by page.
+    const first = who === '' ? shown.filter(mineOpen).sort(byCreated) : [];
+    if (first.length) {
+      body.append(el('div', { class: 'cl-group cl-group-mine' }, [el('span', { class: 'cl-group-name', text: 'For you · @' + me() }), el('span', { class: 'cl-group-count', text: `${first.length} open` })]));
+      first.forEach(c => body.append(itemRow(c, true)));
+    }
     const groups = {};
-    shown.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt)).forEach(c => (groups[c.page] = groups[c.page] || []).push(c));
+    shown.filter(c => !first.includes(c)).sort(byCreated).forEach(c => (groups[c.page] = groups[c.page] || []).push(c));
     Object.keys(groups).sort((a, b) => (a === page ? -1 : b === page ? 1 : a.localeCompare(b))).forEach(p => {
       const open = groups[p].filter(c => !c.resolved).length;
-      // Page keys are paths on an embed and host + path through the extension; both must become real URLs.
-      const pageHref = p.startsWith('/') ? p : '//' + p;
+      const pageHref = hrefOf(p);
       body.append(el('div', { class: 'cl-group' }, [
         p === page
           ? el('span', { class: 'cl-group-name', text: pageLabel(p) + ' · this page' })
           : el('a', { class: 'cl-group-name', href: pageHref, title: 'Open this page', text: pageLabel(p) }),
         el('span', { class: 'cl-group-count', text: open ? `${open} open` : 'all resolved' })
       ]));
-      groups[p].forEach((c, i) => {
-        const item = el('a', { class: 'cl-item' + (c.resolved ? ' cl-item-resolved' : ''), href: `${pageHref}#cl-${c.id}`, title: p === page ? 'Show this pin' : 'Open the page and show this pin', onclick: e => {
-          if (p !== page) return;
-          e.preventDefault(); closeDrawer(); focusComment(c.id);
-        } }, [
-          el('span', { class: 'cl-peek-n', text: String(i + 1) }),
-          el('span', { class: 'cl-item-body' }, [
-            el('span', { class: 'cl-peek-who' }, [el('b', { text: c.author }), ' · ' + when(c.createdAt) + (c.resolved ? ' · resolved' : '')]),
-            el('span', { class: 'cl-item-text', text: c.text }),
-            reactionRow(c)
-          ])
-        ]);
-        if (c.mine) item.append(el('button', { class: 'cl-item-delete', type: 'button', text: 'Delete', 'aria-label': 'Delete this comment', onclick: async e => {
-          e.preventDefault(); e.stopPropagation();
-          if (!confirm('Delete this comment?')) return;
-          try { await api('DELETE', `${API}/${c.id}`); closePop(); await openDrawer(); toast('Comment deleted.'); } catch (err) { toast(err.message); }
-        } }));
-        body.append(item);
-      });
+      groups[p].forEach(c => body.append(itemRow(c, false)));
     });
 
     const foot = el('div', { class: 'cl-drawer-foot' }, [exportMenu('Export')]);
@@ -645,7 +807,7 @@ function init(cfg) {
       if (!label || !label.trim()) return;
       try { await api('PATCH', `${VERSIONS}/${view}`, { label: label.trim() }); await refresh(); await openDrawer(); } catch (err) { adminFailed(err); }
     } }));
-    foot.append(el('span', { class: 'cl-spacer' }), el('span', { class: 'cl-round', text: `${shown.filter(c => !c.resolved).length} OPEN · ${shown.filter(c => c.resolved).length} RESOLVED` }));
+    foot.append(el('span', { class: 'cl-spacer' }), el('span', { class: 'cl-round', text: `${round.filter(c => !c.resolved).length} OPEN · ${round.filter(c => c.resolved).length} RESOLVED` }));
 
     const brand = el('div', { class: 'cl-drawer-brand' }, [
       el('span', { class: 'cl-brand-name' }, [brandMark(), el('span', { class: 'cl-wordmark' }, [el('span', { class: 'cl-wordmark-a', text: 'comment' }), el('span', { class: 'cl-wordmark-b', text: 'Layer' })]), el('span', { class: 'cl-brand-version', text: 'v' + VERSION })]),
@@ -654,13 +816,124 @@ function init(cfg) {
       el('a', { href: REPO_URL, target: '_blank', rel: 'noopener', text: 'GitHub' }),
       el('button', { type: 'button', text: 'Settings', onclick: () => { closeDrawer(); themeOpen = true; bar.classList.add('is-open'); renderBar(); } })
     ]);
-    drawer.append(head, rounds, body, foot, brand);
+    drawer.append(head, rounds, filters, body, foot, brand);
     document.body.append(drawer);
     requestAnimationFrame(() => drawer && drawer.classList.add('is-in'));
   }
 
   // Share: a join link for an extension layer, or the page itself for an embed.
-  const JOIN_URL = 'https://commentlayer.summitml.com/join';
+  const JOIN_URL = (cfg.layer && cfg.layer.joinUrl) || 'https://commentlayer.summitml.com/join';
+  const layerName = () => (cfg.layer && cfg.layer.name) || location.host;
+  const urlOf = p => p.startsWith('/') ? location.origin + p : location.protocol + '//' + p;
+  const openFor = h => all.filter(c => c.version === view && !c.resolved && assigned(c).includes(h)).sort(byCreated);
+  // One person's link: it joins them to the layer under their handle and opens the page of their first open note.
+  // On an embed there is nothing to join, so it is the page itself with the handle on the end.
+  function personalLink(h) {
+    const first = openFor(h)[0];
+    const to = urlOf(first ? first.page : page) + '#cl-as=' + h;
+    const L = cfg.layer;
+    const tail = `&name=${encodeURIComponent(L && L.name || 'Review layer')}&as=${h}&to=${encodeURIComponent(to)}`;
+    if (L && L.type === 'hosted' && L.layerId && L.key) return `${JOIN_URL}#layer=${encodeURIComponent(L.layerId)}&key=${encodeURIComponent(L.key)}${tail}`;
+    if (L && L.type === 'backend' && L.api) return `${JOIN_URL}#api=${encodeURIComponent(L.api)}${tail}`;
+    return to;
+  }
+  const noteLine = (c, i) => `${i + 1}. ${c.page}: "${c.text.replace(/\s+/g, ' ').slice(0, 140)}${c.text.length > 140 ? '…' : ''}" (${c.author})`;
+  function messageFor(h) {
+    const mine = openFor(h);
+    const lines = [`@${h}: ${mine.length} open ${mine.length === 1 ? 'note' : 'notes'} for you in ${roundLabel(view)} of ${layerName()}.`, ''];
+    mine.slice(0, 10).forEach((c, i) => lines.push(noteLine(c, i)));
+    if (mine.length > 10) lines.push(`…and ${mine.length - 10} more.`);
+    lines.push('', 'Your list: ' + personalLink(h));
+    return lines.join('\n');
+  }
+  function summaryText() {
+    const open = all.filter(c => c.version === view && !c.resolved);
+    const lines = [`${layerName()} · ${roundLabel(view)}: ${open.length} open ${open.length === 1 ? 'note' : 'notes'}.`, ''];
+    team().filter(p => p.open).forEach(p => lines.push(`@${p.handle}: ${p.open} open`, personalLink(p.handle), ''));
+    const loose = open.filter(c => !assigned(c).length).length;
+    if (loose) lines.push(`Unassigned: ${loose} open`);
+    return lines.join('\n').trim();
+  }
+  // How this layer is connected to Slack: `kind` is 'app' (installed from Slack, with a channel picked there),
+  // 'webhook' (a pasted incoming webhook) or null; `app` says whether the backend has a Slack app to install at all.
+  const slackState = r => ({ supported: true, configured: !!r.configured, kind: r.kind || (r.configured ? 'webhook' : null), app: !!r.app, channel: r.channel || '', team: r.team || '' });
+  function refreshSlack() {
+    return api('GET', BASE + '/hook').then(r => { slack = slackState(r); if (drawer) openDrawer(); }).catch(() => {});
+  }
+  const slackWhere = () => (slack.kind === 'app' && slack.channel ? `${slack.channel}${slack.team ? ' in ' + slack.team : ''}` : 'the channel this layer is connected to');
+  async function connectSlack() {
+    const url = prompt(slack.configured ? 'Paste a new Slack incoming webhook URL, or leave this empty to disconnect Slack.' : 'Paste a Slack incoming webhook URL (https://hooks.slack.com/services/…). New assignments on this layer will post to its channel.', '');
+    if (url === null) return;
+    try {
+      slack = slackState(await api('POST', BASE + '/hook', { url: url.trim() }));
+      toast(slack.configured ? 'Slack connected. A test message was posted to the channel.' : 'Slack disconnected.');
+      if (drawer) openDrawer();
+    } catch (err) { toast(err.message, null, 5000); }
+  }
+  // Installing the Slack app happens on Slack's own pages, in a new tab. The tab is opened at once, while the
+  // click still counts as the person's, and pointed at the install link when it arrives.
+  async function addToSlack() {
+    const tab = window.open('', '_blank');
+    try {
+      const r = await api('POST', BASE + '/slack/start');
+      if (tab) { tab.opener = null; tab.location.href = r.url; toast('Finish in the Slack tab: pick a channel and allow.', null, 6000); }
+      else copyText(r.url, 'Your browser blocked the new tab. The install link is copied: paste it into a new tab within ten minutes.');
+      // Coming back to this tab is the sign that the install tab was dealt with.
+      const back = () => { if (document.visibilityState !== 'visible') return; document.removeEventListener('visibilitychange', back); refreshSlack().then(() => { if (slack.kind === 'app') toast(`Slack connected: new assignments post to ${slackWhere()}.`, null, 5000); }); };
+      document.addEventListener('visibilitychange', back);
+    } catch (err) { if (tab) tab.close(); toast(err.message, null, 5000); }
+  }
+  async function disconnectSlack() {
+    if (!confirm(`Stop posting this layer's assignments to ${slackWhere()}? The CommentLayer app stays in your Slack workspace; remove it there if you no longer want it.`)) return;
+    try { slack = slackState(await api('POST', BASE + '/hook', { url: '' })); toast('Slack disconnected.'); if (drawer) openDrawer(); } catch (err) { toast(err.message, null, 5000); }
+  }
+  // Send review: one message per person with open notes, a summary for everyone, and Slack when the layer has it.
+  function sendReviewControl() {
+    const wrap = el('span', { class: 'cl-menu-wrap' });
+    const btn = el('button', { class: 'cl-send', type: 'button', text: 'Send review', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: e => {
+      e.stopPropagation();
+      if (openMenu && openMenu.parentNode === wrap) { closeMenu(); return; }
+      closeMenu();
+      const people = team().filter(p => p.open);
+      const items = people.map(p => el('button', { class: 'cl-menu-item', type: 'button', onclick: () => { closeMenu(); copyText(messageFor(p.handle), `Message for @${p.handle} copied, with their link.`); } }, [el('b', { text: 'Copy message for @' + p.handle }), el('small', { text: `${p.open} open ${p.open === 1 ? 'note' : 'notes'} in ${roundLabel(view)}, and their link.` })]));
+      if (!people.length) items.push(el('div', { class: 'cl-menu-note', text: 'Nothing open is assigned in this round. Type @name in a note to assign it.' }));
+      items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: () => { closeMenu(); copyText(summaryText(), 'Summary copied. Paste it into a channel or an email.'); } }, [el('b', { text: 'Copy summary for everyone' }), el('small', { text: 'Who has what open, with each person\'s link.' })]));
+      if (slack && slack.configured) items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: async () => { closeMenu(); try { await api('POST', BASE + '/hook/summary', { version: view }); toast('Summary posted to Slack.'); } catch (err) { toast(err.message, null, 5000); } } }, [el('b', { text: 'Post summary to Slack' }), el('small', { text: 'To ' + slackWhere() + '.' })]));
+      if (slack && slack.supported && admin) {
+        const item = (title, note, run) => items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: () => { closeMenu(); run(); } }, [el('b', { text: title }), el('small', { text: note })]));
+        if (slack.kind === 'app') {
+          item('Change Slack channel', 'Now posting to ' + slackWhere() + '.', addToSlack);
+          item('Disconnect Slack', 'Stop posting this layer\'s assignments.', disconnectSlack);
+        } else {
+          if (slack.app) item('Add to Slack', slack.configured ? 'Replace the webhook: adds Resolve buttons and direct messages.' : 'Pick a channel. Assignments post there, and people get a message.', addToSlack);
+          if (slack.configured) item('Change or disconnect Slack', 'New assignments post to a channel as they happen.', connectSlack);
+          else if (!slack.app) item('Connect Slack', 'Post new assignments to a channel as they happen.', connectSlack);
+        }
+      }
+      openMenu = el('div', { class: 'cl-menu cl-menu-down cl-ui', role: 'menu' }, items);
+      wrap.append(openMenu);
+      btn.setAttribute('aria-expanded', 'true');
+    } });
+    wrap.append(btn);
+    return wrap;
+  }
+  // Send to team: everyone with something assigned, how much of it is open, and a link to send them.
+  function teamBox() {
+    const people = team().filter(p => p.assigned);
+    const box = el('div', { class: 'cl-team' }, [el('div', { class: 'cl-team-head' }, [el('span', { class: 'cl-group-name', text: 'Send to team' }), sendReviewControl()])]);
+    if (!people.length) box.append(el('p', { class: 'cl-team-hint', text: 'Type @name in a note to assign it. Everyone you assign shows up here with a link to send them; it opens the layer with their notes first.' }));
+    people.forEach(p => box.append(el('div', { class: 'cl-team-row' }, [
+      el('button', { class: 'cl-team-who' + (p.handle === me() ? ' is-me' : ''), type: 'button', text: '@' + p.handle, title: `Show the notes assigned to @${p.handle}`, onclick: () => { who = p.handle === me() ? '*me' : p.handle; openDrawer(); } }),
+      el('span', { class: 'cl-team-count', text: p.open ? `${p.open} open` : p.total ? 'all resolved' : 'none in this round' }),
+      el('button', { class: 'cl-team-copy', type: 'button', text: 'Copy link', title: `Copy a link that opens this layer for @${p.handle}, their notes first`, onclick: () => copyText(personalLink(p.handle), `Link for @${p.handle} copied. It opens this layer with their notes first.`) })
+    ])));
+    box.append(el('div', { class: 'cl-team-you' }, [
+      me() ? 'You are ' : 'You have no handle yet. ',
+      ...(me() ? [el('b', { text: '@' + me() }), ' · '] : []),
+      el('button', { type: 'button', text: me() ? 'change' : 'Choose one', onclick: () => { if (askHandle()) { renderBar(); openDrawer(); } } })
+    ]));
+    return box;
+  }
   function inviteText() {
     const layer = cfg.layer;
     if (layer && layer.type === 'hosted' && layer.layerId && layer.key) return { text: `${JOIN_URL}#layer=${encodeURIComponent(layer.layerId)}&key=${encodeURIComponent(layer.key)}&name=${encodeURIComponent(layer.name || 'Review layer')}`, note: 'Invite link copied. Anyone who opens it joins this layer and sees its comments.' };
@@ -767,6 +1040,8 @@ function init(cfg) {
     if (adminMatch) toast('Admin mode on: you can edit or delete any comment.');
     const m = location.hash.match(/^#cl-(.+)$/);
     if (m) { setMode(true); setTimeout(() => focusComment(m[1]), 250); }
+    // Someone arriving by a personal link starts on their own list. Their handle is a fair first guess at their name.
+    if (asMatch && handle) { if (!name) nameDraft = handle[0].toUpperCase() + handle.slice(1); who = '*me'; openDrawer(); }
   });
 }
 
