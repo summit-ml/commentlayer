@@ -50,7 +50,7 @@ Built by Summit ML: https://summitml.com/products/open-source
 
 **Official URL:** https://summitml.com (verify the domain in Search Console if the dashboard asks)
 
-**Homepage URL:** https://summitml.com/products/open-source
+**Homepage URL:** https://commentlayer.summitml.com
 
 **Support URL:** https://github.com/summit-ml/commentlayer/issues
 
@@ -61,7 +61,7 @@ Leave and read review comments pinned to elements on web pages, shared with the 
 
 **Permission justifications:**
 
-- `storage`: Saves the reviewer's layers, display name, theme colors, and a random identifier used to edit their own comments.
+- `storage`: Saves the reviewer's layers, display name, the handle teammates assign notes to, theme colors, a random identifier used to edit their own comments, and a note of which teammates they have already sent a link to.
 - `scripting`: Adds the overlay's stylesheet to a tab, and only on a site the user has turned a layer on for. Nothing is added to pages on other sites.
 - Host permission (all sites): Reviewers comment on whatever site they are reviewing, so the comment overlay must be able to load on any page, and the toolbar icon reads the current tab's address to turn a layer on or off for that site and show whether it is active there. The overlay stays dormant until the user turns it on for a site. When the user drops a pin it records the clicked element's position, CSS selector, tag, and a short label or text snippet (up to 120 characters) so teammates can find the pin; it sends nothing else from the page.
 
