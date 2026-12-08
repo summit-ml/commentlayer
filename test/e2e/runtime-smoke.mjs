@@ -22,7 +22,7 @@ check("admin gets an install link", /\/slack\/install\?state=/.test(String(start
 const out = await fetch(start.url.replace(ORIGIN, W), { redirect: "manual" });
 const to = new URL(out.headers.get("location") || "http://x");
 const cookie = (out.headers.get("set-cookie") || "").split(";")[0];
-check("redirects to the install screen with the three scopes", out.status === 302 && to.searchParams.get("scope") === "incoming-webhook,chat:write,commands" && to.searchParams.get("redirect_uri") === ORIGIN + "/slack/oauth", out.status + " " + to.href);
+check("redirects to the install screen with the four scopes", out.status === 302 && to.searchParams.get("scope") === "incoming-webhook,chat:write,commands,channels:join" && to.searchParams.get("redirect_uri") === ORIGIN + "/slack/oauth", out.status + " " + to.href);
 check("sets the install cookie", /^cl_slack=[\w-]+$/.test(cookie) && /HttpOnly; Secure; SameSite=Lax/.test(out.headers.get("set-cookie")), out.headers.get("set-cookie"));
 const state = encodeURIComponent(to.searchParams.get("state"));
 check("coming back without the cookie is refused", (await fetch(`${W}/slack/oauth?code=abc&state=${state}`)).status === 400);

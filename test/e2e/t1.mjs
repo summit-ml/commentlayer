@@ -63,7 +63,7 @@ try {
   // ── drawer: filters and Send to team ──
   await openDrawer(page);
   eq("filters with open counts", await page.$$eval(".cl-filter", (n) => n.map((x) => x.textContent)), ["Everyone 5", "For you 0", "Unassigned 1"]);
-  eq("team rows", await page.$$eval(".cl-team-row", (n) => n.map((r) => [...r.children].map((c) => c.textContent).join("|"))), ["@jake|3 open|Copy link", "@design|2 open|Copy link"]);
+  eq("team rows", await page.$$eval(".cl-team-row", (n) => n.map((r) => [...r.children].map((c) => c.textContent).join("|"))), ["@jake|3 open · not sent|Copy link", "@design|2 open · not sent|Copy link"]);
   eq("says who you are", await page.$eval(".cl-team-you", (n) => n.textContent), "You are @ann · change");
   await page.screenshot({ path: SHOTS + "02-drawer.png" });
   check("no script ran from a note", (await page.evaluate(() => document.querySelectorAll(".cl-drawer img").length)) === 0);

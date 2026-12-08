@@ -37,7 +37,9 @@ you" count on the pill. The drawer filters by Everyone, For you, Unassigned or o
 its "Send to team" box lists everyone with something assigned, how much of it is open, and a
 "Copy link" for each. That link opens the layer already answering to their handle, on the page
 of their first open note. "Send review" copies a ready message per person or a summary of the
-whole round.
+whole round. A note you wrote for someone who hasn't been sent anything since is marked "not
+sent" beside their name, and "All comments" gets a dot; either one opens Send review. (On a
+layer connected to Slack nothing is marked, since Slack tells people itself.)
 
 **Slack.** On hosted layers, "Add to Slack" connects a layer to a channel. Each assignment
 posts there with "Open the page" and "Mark resolved" buttons, the person assigned gets a direct
@@ -146,8 +148,8 @@ lists your open notes. The first time, it asks "Which one is you?" with a button
 that has open notes; pick yours and the bot sends you a direct message whenever a note is
 assigned to you. `/commentlayer iam jake` does the same by typing, and
 `/commentlayer link jake @Jake` links someone else.
-The app asks for three permissions (post to the channel you pick, send direct messages as the
-bot, the slash command) and reads nothing from the workspace. Where the backend has no Slack
+The app asks for four permissions (post to the channel you pick, add itself to that channel,
+send direct messages as the bot, the slash command) and reads nothing from the workspace. Where the backend has no Slack
 app configured, the creator can paste an incoming webhook instead: only
 `https://hooks.slack.com/services/…` addresses are accepted, and it gives the channel messages
 without the buttons, direct messages or command. Either way nothing that can post to Slack is

@@ -30,7 +30,7 @@ try {
   await page.screenshot({ path: SHOTS + "40-menu-add-to-slack.png" });
   let [tab] = await Promise.all([ann.ctx.waitForEvent("page"), page.click('.cl-menu-item:has-text("Add to Slack")')]);
   await tab.waitForURL(/__slack\/authorize/);
-  eq("Slack is asked for exactly three permissions", await tab.textContent("#scopes"), "incoming-webhook,chat:write,commands");
+  eq("Slack is asked for exactly four permissions", await tab.textContent("#scopes"), "incoming-webhook,chat:write,commands,channels:join");
   check("the overlay says to finish in the Slack tab", /Finish in the Slack tab/.test(await page.textContent(".cl-toast")));
   await tab.click("#cancel");
   await tab.waitForSelector("h1");
@@ -111,7 +111,8 @@ try {
   await page.click('.cl-actions button:has-text("Resolve")');
   await page.waitForSelector('.cl-toast:has-text("Marked resolved.")');
   s = await slack();
-  eq("no new Slack message for a resolve", s.sent.length + s.dms.length + s.posts.length, 0);
+  eq("no new direct message or bot post for a resolve", s.dms.length + s.posts.length, 0);
+  check("the channel, told by webhook, gets one line saying it was resolved and by whom", s.sent.length === 1 && /^:white_check_mark: Resolved in CommentLayer by Ann · /.test(s.sent[0].text) && /\/join#/.test(s.sent[0].text), JSON.stringify(s.sent.map((m) => m.text)));
   const small = (await api(L, "GET", "/comments")).body.find((c) => c.text.includes("small print"));
   eq("the note resolved had no direct message yet, so nothing to rewrite", s.updates.length, 0);
   await page.click(`.cl-pin[data-id="${small.id}"]`);

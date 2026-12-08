@@ -3,7 +3,7 @@
     "name": "CommentLayer",
     "description": "Review notes pinned to any web page, assigned to the people who need to act on them.",
     "background_color": "#1f1c1f",
-    "long_description": "CommentLayer puts review notes on the page itself: click the thing that should change and say what's wrong. This app connects a CommentLayer review layer to a Slack channel. When a note is assigned to someone with @name, the channel gets a message with a button to open the page and a button to mark the note resolved, and the person assigned gets a direct message from the bot. Type /commentlayer to see the open notes assigned to you, and /commentlayer iam yourname to tell the bot which handle is yours. The app asks for three permissions: posting to the one channel you pick at install, sending direct messages as the bot, and the /commentlayer command. It does not read messages, channels or your member list."
+    "long_description": "CommentLayer puts review notes on the page itself: click the thing that should change and say what's wrong. This app connects a CommentLayer review layer to a Slack channel. When a note is assigned to someone with @name, the channel gets a message with a button to open the page and a button to mark the note resolved, and the person assigned gets a direct message from the bot. Type /commentlayer to see the open notes assigned to you, and /commentlayer iam yourname to tell the bot which handle is yours. The app asks for four permissions: posting to the one channel you pick at install, joining that channel so its messages can update when a note is resolved, sending direct messages as the bot, and the /commentlayer command. It does not read messages, channels or your member list."
   },
   "features": {
     "app_home": {
@@ -33,6 +33,7 @@
       "bot": [
         "incoming-webhook",
         "chat:write",
+        "channels:join",
         "commands"
       ]
     }

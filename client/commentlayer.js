@@ -187,8 +187,28 @@ function init(cfg) {
     return dot;
   }
 
+  // "Sent" is this browser's own record of when it last copied a person their link or message. A note you
+  // wrote for someone since then is "not sent": they have no way to know about it yet. A layer connected to
+  // Slack tells people itself, so nothing there counts as unsent.
+  const sentKey = h => ((cfg.layer && cfg.layer.id) || API) + '|' + h;
+  let sentLog = {};
+  try { sentLog = JSON.parse(ls.get('cl-sent') || '{}') || {}; } catch {}
+  const saveSent = () => { const keys = Object.keys(sentLog); keys.slice(0, Math.max(0, keys.length - 300)).forEach(k => delete sentLog[k]); ls.set('cl-sent', JSON.stringify(sentLog)); };
+  function markSent(handles) {
+    const now = new Date().toISOString();
+    handles.forEach(h => { delete sentLog[sentKey(h)]; sentLog[sentKey(h)] = now; });
+    saveSent(); renderBar(); if (drawer) openDrawer();
+  }
+  // A server from before `own` existed only says `mine`.
+  const wrote = c => c.own !== undefined ? c.own : c.mine;
+  const unsent = c => (!wrote(c) || c.resolved || c.version !== view || (slack && slack.configured)) ? [] : assigned(c).filter(h => h !== me() && !((sentLog[sentKey(h)] || '') >= c.createdAt));
+  const unsentPeople = () => [...new Set(all.flatMap(unsent))];
+  let nudgeSend = false;
+  // Opens the drawer on "Send review", which is where a note gets sent from.
+  const showSend = e => { if (e) { e.preventDefault(); e.stopPropagation(); } bar.classList.remove('is-open'); nudgeSend = true; openDrawer(); };
+  const unsentTag = h => el('span', { class: 'cl-unsent', role: 'button', tabindex: '0', text: 'not sent', title: `@${h} hasn't been sent this yet. Open Send review.`, onclick: showSend, onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') showSend(e); } });
   const chip = h => el('span', { class: 'cl-chip' + (h === me() ? ' is-me' : ''), text: '@' + h });
-  const chipRow = c => assigned(c).length ? [el('span', { class: 'cl-chips' }, assigned(c).map(chip))] : [];
+  const chipRow = c => { const waiting = unsent(c); return assigned(c).length ? [el('span', { class: 'cl-chips' }, assigned(c).flatMap(h => waiting.includes(h) ? [chip(h), unsentTag(h)] : [chip(h)]))] : []; };
   // Everyone a note could go to: handles already assigned in any round, the people who have written notes, and you.
   function team() {
     const map = new Map();
@@ -207,6 +227,12 @@ function init(cfg) {
     if (!h) { toast('A handle is letters, numbers, dashes or underscores, like jake or design.'); return false; }
     handle = h; ls.set('cl-handle', h);
     return true;
+  }
+  // Slack's own mark, in its own colors, for the items that connect a layer to Slack.
+  function slackMark() {
+    const s = el('span', { class: 'cl-slack-mark', 'aria-hidden': 'true' });
+    s.innerHTML = '<svg viewBox="0 0 122.8 122.8"><path fill="#e01e5a" d="M25.8 77.6c0 7.1-5.8 12.9-12.9 12.9S0 84.7 0 77.6s5.8-12.9 12.9-12.9h12.9v12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.3c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V77.6z"/><path fill="#36c5f0" d="M45.2 25.8c-7.1 0-12.9-5.8-12.9-12.9S38.1 0 45.2 0s12.9 5.8 12.9 12.9v12.9H45.2zm0 6.5c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H12.9C5.8 58.1 0 52.3 0 45.2s5.8-12.9 12.9-12.9h32.3z"/><path fill="#2eb67d" d="M97 45.2c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9-5.8 12.9-12.9 12.9H97V45.2zm-6.5 0c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V12.9C64.7 5.8 70.5 0 77.6 0s12.9 5.8 12.9 12.9v32.3z"/><path fill="#ecb22e" d="M77.6 97c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9-12.9-5.8-12.9-12.9V97h12.9zm0-6.5c-7.1 0-12.9-5.8-12.9-12.9s5.8-12.9 12.9-12.9h32.3c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H77.6z"/></svg>';
+    return s;
   }
   const copyText = async (text, note) => { try { await navigator.clipboard.writeText(text); toast(note); } catch { prompt('Copy this', text); } };
 
@@ -340,6 +366,8 @@ function init(cfg) {
   }
 
   function renderBar() {
+    // Whether this layer tells people through Slack decides whether anything is "not sent"; ask once there is something to mark.
+    if (slack === null && all.some(c => wrote(c) && assigned(c).some(h => h !== me()))) { slack = { supported: false, configured: false }; refreshSlack(); }
     const active = document.activeElement;
     const focusName = wantNameFocus || !!(active && bar.contains(active) && active.closest('.cl-name-form'));
     wantNameFocus = false;
@@ -412,7 +440,11 @@ function init(cfg) {
     }
 
     const foot = el('div', { class: 'cl-foot' }, [
-      el('button', { type: 'button', text: 'All comments', onclick: () => { bar.classList.remove('is-open'); openDrawer(); } }),
+      (() => {
+        const waiting = unsentPeople();
+        if (!waiting.length) return el('button', { type: 'button', text: 'All comments', onclick: () => { bar.classList.remove('is-open'); openDrawer(); } });
+        return el('button', { type: 'button', class: 'cl-has-unsent', title: `${waiting.map(h => '@' + h).join(', ')} ${waiting.length === 1 ? "hasn't" : "haven't"} been sent their notes yet`, onclick: () => showSend() }, ['All comments', el('span', { class: 'cl-dot', 'aria-label': 'Notes not sent yet' })]);
+      })(),
       exportMenu('Export'),
       el('button', { type: 'button', text: 'Theme', onclick: () => { themeOpen = true; bar.classList.add('is-open'); renderBar(); } }),
       el('span', { class: 'cl-spacer' }),
@@ -619,7 +651,10 @@ function init(cfg) {
     const list = assigned(c);
     const save = async next => {
       try {
+        const had = assigned(c);
         Object.assign(c, await api('PATCH', `${API}/${c.id}`, { assignees: next, by: name || undefined }));
+        const added = assigned(c).filter(h => !had.includes(h));
+        if (added.length && wrote(c)) { added.forEach(h => delete sentLog[sentKey(h)]); saveSent(); }
         await refresh();
         if (drawer) await openDrawer();
         const fresh = comments.find(x => x.id === c.id);
@@ -819,6 +854,7 @@ function init(cfg) {
     drawer.append(head, rounds, filters, body, foot, brand);
     document.body.append(drawer);
     requestAnimationFrame(() => drawer && drawer.classList.add('is-in'));
+    if (nudgeSend) { nudgeSend = false; const send = drawer.querySelector('.cl-send'); if (send) { send.scrollIntoView({ block: 'nearest' }); send.focus({ preventScroll: true }); } }
   }
 
   // Share: a join link for an extension layer, or the page itself for an embed.
@@ -858,7 +894,7 @@ function init(cfg) {
   // 'webhook' (a pasted incoming webhook) or null; `app` says whether the backend has a Slack app to install at all.
   const slackState = r => ({ supported: true, configured: !!r.configured, kind: r.kind || (r.configured ? 'webhook' : null), app: !!r.app, channel: r.channel || '', team: r.team || '' });
   function refreshSlack() {
-    return api('GET', BASE + '/hook').then(r => { slack = slackState(r); if (drawer) openDrawer(); }).catch(() => {});
+    return api('GET', BASE + '/hook').then(r => { slack = slackState(r); renderBar(); if (drawer) openDrawer(); }).catch(() => {});
   }
   const slackWhere = () => (slack.kind === 'app' && slack.channel ? `${slack.channel}${slack.team ? ' in ' + slack.team : ''}` : 'the channel this layer is connected to');
   async function connectSlack() {
@@ -890,22 +926,22 @@ function init(cfg) {
   // Send review: one message per person with open notes, a summary for everyone, and Slack when the layer has it.
   function sendReviewControl() {
     const wrap = el('span', { class: 'cl-menu-wrap' });
-    const btn = el('button', { class: 'cl-send', type: 'button', text: 'Send review', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: e => {
+    const btn = el('button', { class: 'cl-send' + (nudgeSend ? ' is-nudge' : ''), type: 'button', text: 'Send review', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: e => {
       e.stopPropagation();
       if (openMenu && openMenu.parentNode === wrap) { closeMenu(); return; }
       closeMenu();
       const people = team().filter(p => p.open);
-      const items = people.map(p => el('button', { class: 'cl-menu-item', type: 'button', onclick: () => { closeMenu(); copyText(messageFor(p.handle), `Message for @${p.handle} copied, with their link.`); } }, [el('b', { text: 'Copy message for @' + p.handle }), el('small', { text: `${p.open} open ${p.open === 1 ? 'note' : 'notes'} in ${roundLabel(view)}, and their link.` })]));
+      const items = people.map(p => el('button', { class: 'cl-menu-item', type: 'button', onclick: async () => { closeMenu(); await copyText(messageFor(p.handle), `Message for @${p.handle} copied, with their link.`); markSent([p.handle]); } }, [el('b', { text: 'Copy message for @' + p.handle }), el('small', { text: `${p.open} open ${p.open === 1 ? 'note' : 'notes'} in ${roundLabel(view)}, and their link.` })]));
       if (!people.length) items.push(el('div', { class: 'cl-menu-note', text: 'Nothing open is assigned in this round. Type @name in a note to assign it.' }));
-      items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: () => { closeMenu(); copyText(summaryText(), 'Summary copied. Paste it into a channel or an email.'); } }, [el('b', { text: 'Copy summary for everyone' }), el('small', { text: 'Who has what open, with each person\'s link.' })]));
-      if (slack && slack.configured) items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: async () => { closeMenu(); try { await api('POST', BASE + '/hook/summary', { version: view }); toast('Summary posted to Slack.'); } catch (err) { toast(err.message, null, 5000); } } }, [el('b', { text: 'Post summary to Slack' }), el('small', { text: 'To ' + slackWhere() + '.' })]));
+      items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: async () => { closeMenu(); await copyText(summaryText(), 'Summary copied. Paste it into a channel or an email.'); markSent(people.map(p => p.handle)); } }, [el('b', { text: 'Copy summary for everyone' }), el('small', { text: 'Who has what open, with each person\'s link.' })]));
+      if (slack && slack.configured) items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: async () => { closeMenu(); try { await api('POST', BASE + '/hook/summary', { version: view }); toast('Summary posted to Slack.'); markSent(people.map(p => p.handle)); } catch (err) { toast(err.message, null, 5000); } } }, [el('b', { text: 'Post summary to Slack' }), el('small', { text: 'To ' + slackWhere() + '.' })]));
       if (slack && slack.supported && admin) {
-        const item = (title, note, run) => items.push(el('button', { class: 'cl-menu-item', type: 'button', onclick: () => { closeMenu(); run(); } }, [el('b', { text: title }), el('small', { text: note })]));
+        const item = (title, note, run, mark) => items.push(el('button', { class: 'cl-menu-item' + (mark ? ' cl-with-mark' : ''), type: 'button', onclick: () => { closeMenu(); run(); } }, [...(mark ? [slackMark()] : []), el('b', { text: title }), el('small', { text: note })]));
         if (slack.kind === 'app') {
-          item('Change Slack channel', 'Now posting to ' + slackWhere() + '.', addToSlack);
+          item('Change Slack channel', 'Now posting to ' + slackWhere() + '.', addToSlack, true);
           item('Disconnect Slack', 'Stop posting this layer\'s assignments.', disconnectSlack);
         } else {
-          if (slack.app) item('Add to Slack', slack.configured ? 'Replace the webhook: adds Resolve buttons and direct messages.' : 'Pick a channel. Assignments post there, and people get a message.', addToSlack);
+          if (slack.app) item('Add to Slack', slack.configured ? 'Replace the webhook: adds Resolve buttons and direct messages.' : 'Pick a channel. Assignments post there, and people get a message.', addToSlack, true);
           if (slack.configured) item('Change or disconnect Slack', 'New assignments post to a channel as they happen.', connectSlack);
           else if (!slack.app) item('Connect Slack', 'Post new assignments to a channel as they happen.', connectSlack);
         }
@@ -920,12 +956,13 @@ function init(cfg) {
   // Send to team: everyone with something assigned, how much of it is open, and a link to send them.
   function teamBox() {
     const people = team().filter(p => p.assigned);
+    const waiting = unsentPeople();
     const box = el('div', { class: 'cl-team' }, [el('div', { class: 'cl-team-head' }, [el('span', { class: 'cl-group-name', text: 'Send to team' }), sendReviewControl()])]);
     if (!people.length) box.append(el('p', { class: 'cl-team-hint', text: 'Type @name in a note to assign it. Everyone you assign shows up here with a link to send them; it opens the layer with their notes first.' }));
     people.forEach(p => box.append(el('div', { class: 'cl-team-row' }, [
       el('button', { class: 'cl-team-who' + (p.handle === me() ? ' is-me' : ''), type: 'button', text: '@' + p.handle, title: `Show the notes assigned to @${p.handle}`, onclick: () => { who = p.handle === me() ? '*me' : p.handle; openDrawer(); } }),
-      el('span', { class: 'cl-team-count', text: p.open ? `${p.open} open` : p.total ? 'all resolved' : 'none in this round' }),
-      el('button', { class: 'cl-team-copy', type: 'button', text: 'Copy link', title: `Copy a link that opens this layer for @${p.handle}, their notes first`, onclick: () => copyText(personalLink(p.handle), `Link for @${p.handle} copied. It opens this layer with their notes first.`) })
+      el('span', { class: 'cl-team-count' }, [p.open ? `${p.open} open` : p.total ? 'all resolved' : 'none in this round', ...(waiting.includes(p.handle) ? [' · ', el('span', { class: 'cl-unsent is-flat', text: 'not sent' })] : [])]),
+      el('button', { class: 'cl-team-copy', type: 'button', text: 'Copy link', title: `Copy a link that opens this layer for @${p.handle}, their notes first`, onclick: async () => { await copyText(personalLink(p.handle), `Link for @${p.handle} copied. It opens this layer with their notes first.`); markSent([p.handle]); } })
     ])));
     box.append(el('div', { class: 'cl-team-you' }, [
       me() ? 'You are ' : 'You have no handle yet. ',

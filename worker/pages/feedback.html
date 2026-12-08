@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback · CommentLayer</title>
+<meta name="description" content="Tell the people who make CommentLayer what is broken, confusing or missing.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Sofia+Sans:wght@700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/site.css">
+<style>
+  .fb { margin-top: 26px; display: grid; gap: 18px; }
+  .fb label { display: grid; gap: 7px; font-weight: 600; color: var(--hn-ink); }
+  .fb label small { font-weight: 400; color: var(--hn-ink-muted); }
+  .fb textarea, .fb input[type="email"] { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid rgba(240, 239, 235, 0.22); border-radius: 12px; background: #1f1c1f; color: var(--hn-ink); font: 400 16px/1.5 var(--font-body); }
+  .fb textarea { min-height: 170px; resize: vertical; }
+  .fb textarea:focus-visible, .fb input:focus-visible, .fb button:focus-visible { outline: 2px solid var(--hn-magenta-soft); outline-offset: 2px; }
+  .fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .fb button { border: 0; border-radius: 999px; padding: 12px 22px; background: var(--hn-magenta-soft); color: #1a1719; font: 600 15px/1 var(--font-body); cursor: pointer; }
+  .fb button[disabled] { opacity: 0.55; cursor: default; }
+  .fb-count { font-family: var(--font-code); font-size: 12px; color: var(--hn-ink-muted); }
+  .fb-count.is-over { color: #ff9b8a; }
+  .doc .fb-error { margin: 0; color: #ff9b8a; }
+  .fb-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+</style>
+</head>
+<body>
+<header class="site-top"><div class="site-top-inner"><a class="site-logo" href="https://summitml.com" aria-label="Summit ML"><img src="/summitml.svg" alt="Summit ML" width="182" height="22"></a></div></header>
+
+<main class="doc">
+  <div class="doc-brand"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><rect x="8" y="28" width="48" height="28" rx="8" fill="#2a2529" stroke="#f0efeb" stroke-opacity=".4" stroke-width="4"/><rect x="8" y="10" width="48" height="28" rx="8" fill="#1f1c1f" stroke="#f0efeb" stroke-width="4"/><circle cx="44" cy="18" r="11" fill="#c94a8f"/></svg><div>comment<span>Layer</span></div></div>
+
+  <p class="doc-kicker">Feedback</p>
+  <h1>What's broken, confusing or missing?</h1>
+
+  <div id="st-form">
+    <p>This goes straight to the people who make CommentLayer. It is not posted anywhere public, and it is not attached to your layer or your notes.</p>
+    <form class="fb" id="form" novalidate>
+      <label for="message">Your feedback
+        <textarea id="message" name="message" maxlength="4000" required placeholder="What happened, and what did you expect instead?"></textarea>
+      </label>
+      <label for="email">Email <small>Optional. Only if you'd like a reply.</small>
+        <input id="email" name="email" type="email" autocomplete="email" maxlength="250">
+      </label>
+      <div class="fb-trap" aria-hidden="true"><label for="website">Leave this empty<input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></label></div>
+      <p class="fb-error" id="error" role="alert" hidden></p>
+      <div class="fb-row"><button type="submit" id="send">Send feedback</button><span class="fb-count" id="count">0 / 2,000</span></div>
+    </form>
+  </div>
+
+  <div id="st-sent" hidden>
+    <div class="doc-card"><p><b>Sent. Thank you.</b> <span id="sent-detail">We read every one.</span></p></div>
+    <p style="margin-top:22px"><a href="/feedback" id="again">Send another</a></p>
+  </div>
+
+  <div id="st-off" hidden>
+    <div class="doc-card"><p><b>This server doesn't take feedback through a form.</b> You can open an issue on <a href="https://github.com/summit-ml/commentlayer/issues">GitHub</a> instead.</p></div>
+  </div>
+</main>
+
+<footer class="site-end"><div class="site-end-inner">
+  <a href="https://summitml.com">Built by Summit ML</a>
+  <a href="https://github.com/summit-ml/commentlayer">GitHub</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/join">Join a layer</a>
+</div></footer>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const show = name => ['form', 'sent', 'off'].forEach(n => { $('st-' + n).hidden = n !== name; });
+  const from = (new URLSearchParams(location.search).get('from') || '').replace(/[^a-z0-9-]/gi, '').slice(0, 24);
+  const fail = text => { $('error').textContent = text; $('error').hidden = !text; };
+  const count = () => { const n = $('message').value.trim().length; $('count').textContent = n.toLocaleString('en-US') + ' / 2,000'; $('count').classList.toggle('is-over', n > 2000); };
+  $('message').addEventListener('input', () => { count(); fail(''); });
+  $('email').addEventListener('input', () => fail(''));
+
+  fetch('/api/feedback').then(r => r.json()).then(r => { if (!r.available) show('off'); }).catch(() => {});
+
+  $('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const message = $('message').value.trim();
+    const email = $('email').value.trim();
+    if (!message) { fail('Write a few words first.'); $('message').focus(); return; }
+    if (message.length > 2000) { fail("That's over 2,000 characters. Shorten it, or send it in two parts."); $('message').focus(); return; }
+    $('send').disabled = true; $('send').textContent = 'Sending…'; fail('');
+    try {
+      const res = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, email, from, website: $('website').value }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || "That didn't go through. Try again in a moment.");
+      $('sent-detail').textContent = email ? "We read every one, and we'll reply to " + email + ' if there is something to say.' : 'We read every one.';
+      show('sent');
+    } catch (err) {
+      fail(err instanceof TypeError ? "That didn't go through. Check your connection and try again." : err.message);
+    } finally { $('send').disabled = false; $('send').textContent = 'Send feedback'; }
+  });
+</script>
+</body>
+</html>

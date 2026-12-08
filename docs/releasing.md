@@ -43,6 +43,39 @@ Listing: https://chromewebstore.google.com/detail/commentlayer/ialifdemnohhenlec
 `cd worker && npx wrangler deploy`. `STORE_URL` in `worker/wrangler.toml` is where
 `/install` sends people.
 
+## Slack app
+
+Done once for the hosted service; people connecting a layer only ever press Allow.
+
+1. Create the app at `api.slack.com/apps` from `slack/manifest.json`, in the workspace that will own it.
+2. Set its three secrets on the Worker: `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`
+   (`npx wrangler secret put …`, run in a real terminal so it can prompt for the value).
+3. Upload the icon under Basic Information (`brand/icon-512.png` or `brand/icon-1024.png`).
+4. Turn on distribution: Manage Distribution → Share Your App with Other Workspaces → complete the
+   checklist → Activate Public Distribution. Until then the app installs only in the workspace it
+   was created in, and anyone else's install fails with `invalid_team_for_non_distributed_app`.
+   This is unlisted distribution: no Slack Marketplace listing is needed for it.
+   Every URL in the manifest must be HTTPS, which they are.
+5. Do not deactivate distribution later: Slack removes the app from every other workspace that
+   installed it.
+
+Workspaces can restrict installs to admins, require admin approval, or allow only Marketplace
+apps. People there see Slack's own request-approval screen; nothing in CommentLayer changes that.
+Slack recommends a Marketplace listing for apps distributed commercially.
+
+## Feedback form
+
+`/feedback` is a short form (message, optional email) that posts to a Slack channel of ours. It is
+off until the Worker has `FEEDBACK_WEBHOOK`:
+
+1. In our own Slack workspace, create an incoming webhook for a private channel such as
+   `#commentlayer-feedback` (any Slack app with Incoming Webhooks turned on will do; it does not
+   have to be the CommentLayer app).
+2. `npx wrangler secret put FEEDBACK_WEBHOOK` in a real terminal, and paste the webhook address.
+
+With it set, `/commentlayer help` in Slack ends with a link to the form. Everyone together can send
+30 an hour; nothing is stored on the Worker.
+
 ## After a release is live
 
 Once the Worker is deployed and the new versions are on npm and the Chrome Web Store, bring

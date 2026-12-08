@@ -22,8 +22,8 @@ const boot = (extra = CLIENT) => {
       return { fetch: (req) => objects.get(name).layer.fetch(req) };
     },
   };
-  const call = (method, path, { body, key, token, admin, headers } = {}) =>
-    worker.fetch(new Request(`https://cl.test${path}`, { method, redirect: "manual", headers: { "Content-Type": "application/json", ...(key ? { "X-Layer-Key": key } : {}), ...(token ? { "X-Comment-Token": token } : {}), ...(admin ? { "X-Comment-Admin": admin } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined }), env);
+  const call = (method, path, { body, raw, key, token, admin, headers } = {}) =>
+    worker.fetch(new Request(`https://cl.test${path}`, { method, redirect: "manual", headers: { "Content-Type": "application/json", ...(key ? { "X-Layer-Key": key } : {}), ...(token ? { "X-Comment-Token": token } : {}), ...(admin ? { "X-Comment-Admin": admin } : {}), ...headers }, body: raw !== undefined ? raw : body ? JSON.stringify(body) : undefined }), env);
   // A request the way Slack sends one: form-encoded (or JSON for events), signed over the exact bytes.
   const fromSlack = (path, raw, { secret = SECRET, at = Math.floor(Date.now() / 1000), type = "application/x-www-form-urlencoded", sign = raw } = {}) =>
     worker.fetch(new Request(`https://cl.test${path}`, { method: "POST", headers: { "Content-Type": type, "X-Slack-Request-Timestamp": String(at), "X-Slack-Signature": "v0=" + createHmac("sha256", secret).update(`v0:${at}:${sign}`).digest("hex") }, body: raw }), env);
@@ -35,7 +35,7 @@ const boot = (extra = CLIENT) => {
 
 const withSlack = async (run, opts = {}) => {
   const real = globalThis.fetch;
-  const slack = { hooks: [], dms: [], posts: [], updates: [], member: false, oauth: [], responses: [], other: [], grant: { ok: true, access_token: "xoxb-SECRET-TOKEN", token_type: "bot", scope: "incoming-webhook,chat:write,commands", bot_user_id: "U0BOT", app_id: "A0APP", team: { id: "T0ACME", name: "Acme" }, enterprise: null, is_enterprise_install: false, incoming_webhook: { channel: "#reviews", channel_id: "C0REV", configuration_url: "https://acme.slack.com/services/B0", url: "https://hooks.slack.com/services/T0ACME/B0/webhooksecret" } }, dmError: "", hookStatus: 200, ...opts };
+  const slack = { hooks: [], dms: [], posts: [], updates: [], member: false, oauth: [], responses: [], other: [], grant: { ok: true, access_token: "xoxb-SECRET-TOKEN", token_type: "bot", scope: "incoming-webhook,chat:write,commands,channels:join", bot_user_id: "U0BOT", app_id: "A0APP", team: { id: "T0ACME", name: "Acme" }, enterprise: null, is_enterprise_install: false, incoming_webhook: { channel: "#reviews", channel_id: "C0REV", configuration_url: "https://acme.slack.com/services/B0", url: "https://hooks.slack.com/services/T0ACME/B0/webhooksecret" } }, dmError: "", hookStatus: 200, ...opts };
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     if (url === "https://slack.com/api/oauth.v2.access") { slack.oauth.push({ auth: init.headers.Authorization, body: Object.fromEntries(new URLSearchParams(String(init.body))) }); return Response.json(slack.grant); }
@@ -46,6 +46,8 @@ const withSlack = async (run, opts = {}) => {
       slack.dms.push(m);
       return Response.json(slack.dmError ? { ok: false, error: slack.dmError } : { ok: true, channel: "D" + m.channel.slice(1), ts: `1.${slack.dms.length}` });
     }
+    // Only a public channel lets the bot add itself; the stand-in's channel is private unless a test says otherwise.
+    if (url === "https://slack.com/api/conversations.join") { const m = JSON.parse(init.body); slack.joins = [...(slack.joins ?? []), { auth: init.headers.Authorization, ...m }]; if (!slack.public) return Response.json({ ok: false, error: slack.joinError || "method_not_supported_for_channel_type" }); const was = slack.member; slack.member = true; return Response.json({ ok: true, channel: { id: m.channel, is_member: true }, ...(was ? { warning: "already_in_channel" } : {}) }); }
     if (url === "https://slack.com/api/chat.update") { slack.updates.push({ auth: init.headers.Authorization, ...JSON.parse(init.body) }); return Response.json({ ok: true }); }
     if (url.startsWith("https://hooks.slack.com/services/")) { slack.hooks.push({ url, ...JSON.parse(init.body) }); return new Response(slack.hookStatus === 200 ? "ok" : "no_service", { status: slack.hookStatus }); }
     if (url.startsWith("https://hooks.slack.com/")) { slack.responses.push({ url, ...JSON.parse(init.body) }); return new Response("ok"); }
@@ -113,7 +115,7 @@ test("only the admin can start an install, and it goes to Slack with the three s
     const to = new URL(out.headers.get("location"));
     assert.equal(to.origin + to.pathname, "https://slack.com/oauth/v2/authorize");
     assert.equal(to.searchParams.get("client_id"), "111.222");
-    assert.equal(to.searchParams.get("scope"), "incoming-webhook,chat:write,commands");
+    assert.equal(to.searchParams.get("scope"), "incoming-webhook,chat:write,commands,channels:join");
     assert.equal(to.searchParams.get("redirect_uri"), "https://cl.test/slack/oauth");
     assert.match(out.headers.get("set-cookie"), /^cl_slack=[A-Za-z0-9_-]+; Path=\/slack; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
     assert.equal((await call("GET", "/slack/install?state=nonsense")).status, 400);
@@ -585,7 +587,17 @@ test("resolving in CommentLayer rewrites the bot's messages instead of posting n
     assert.equal(slack.updates[0].auth, "Bearer xoxb-SECRET-TOKEN");
     assert.equal(slack.updates[0].blocks[1].elements[0].text, "Resolved in CommentLayer by Bob &lt;b&gt;");
     assert.deepEqual(buttons(slack.updates[0]).map((b) => b.action_id), ["cl_open", "cl_reopen"]);
-    assert.equal(slack.hooks.length + slack.posts.length, 0, "nothing new was posted");
+    // the channel's message went by webhook and can't be rewritten, so the channel gets one line instead
+    assert.equal(slack.posts.length, 0);
+    assert.equal(slack.hooks.length, 1);
+    assert.equal(slack.hooks[0].blocks.length, 1);
+    assert.match(slack.hooks[0].text, /^:white_check_mark: Resolved in CommentLayer by Bob &lt;b&gt; · \*Redesign\* · <https:\/\/[^|>]+\/join#[^|>]+\|example\.com\/pricing>: “@jake first”$/);
+    assert.equal(opens(slack.hooks[0].text.match(/<([^|>]+)\|/)[1]).note, one.id);
+    await call("PATCH", `${base}/comments/${one.id}`, { key: layer.key, token: "bob", body: { resolved: false, by: "Bob" } });
+    assert.match(slack.hooks[1].text, /^:leftwards_arrow_with_hook: Reopened in CommentLayer by Bob · /);
+    await call("PATCH", `${base}/comments/${one.id}`, { key: layer.key, token: "bob", body: { text: "@jake first, edited" } });
+    assert.equal(slack.hooks.length, 2, "an edit that changes nothing about resolved posts nothing");
+    slack.hooks.length = 0;
 
     // once the bot is in the channel, the channel message is the bot's own and is rewritten too
     slack.member = true;
@@ -646,8 +658,8 @@ test("Which one is you? offers the unclaimed handles with open notes, and one pr
 
     let ask = await command("", { username: "jake.smith" });
     assert.equal(ask.response_type, "ephemeral");
-    assert.deepEqual(offered(ask), [["cl_iam:jake", "jake", "@jake", "primary"], ["cl_iam:design", "design", "@design", ""], ["cl_iam:qa", "qa", "@qa", ""]], "the Slack username's match first, then by open notes");
-    assert.deepEqual(offered(await command("", { username: "someone_else" })).map((x) => [x[1], x[3]]), [["design", ""], ["jake", ""], ["qa", ""]]);
+    assert.deepEqual(offered(ask), [["cl_iam:jake", "jake", "@jake", "primary"], ["cl_iam:design", "design", "@design", ""], ["cl_iam:qa", "qa", "@qa", ""], ["cl_iam:old", "old", "@old", ""]], "the Slack username's match first, then by open notes, with nothing-open names last");
+    assert.deepEqual(offered(await command("", { username: "someone_else" })).map((x) => [x[1], x[3]]), [["design", ""], ["jake", ""], ["qa", ""], ["old", ""]]);
     assert.match(ask.blocks.at(-1).elements[0].text, /Not listed\? Type `\/commentlayer iam yourname`/);
 
     // dana takes @design; it is then not offered to anyone else, and cannot be taken by a later press
@@ -655,7 +667,7 @@ test("Which one is you? offers the unclaimed handles with open notes, and one pr
     assert.deepEqual(people(), { design: "U0DANA" });
     assert.deepEqual([slack.responses.at(-1).replace_original, slack.responses.at(-1).response_type], [true, "ephemeral"]);
     assert.match(slack.responses.at(-1).text, /^You are \*@design\*/);
-    assert.deepEqual(offered(await command("")).map((x) => x[1]), ["jake", "qa"]);
+    assert.deepEqual(offered(await command("")).map((x) => x[1]), ["jake", "qa", "old"]);
     await press("cl_iam:design", "design", { user: "U0JAKE" });
     assert.match(slack.responses.at(-1).text, /\*@design\* is already <@U0DANA>/);
     assert.deepEqual(people(), { design: "U0DANA" });
@@ -691,7 +703,7 @@ test("someone who uses a button without a handle is asked who they are once, and
     assert.equal(slack.responses.length, 2);
     assert.equal(slack.responses[0].replace_original, true, "first the note's message is rewritten");
     assert.deepEqual([slack.responses[1].replace_original, slack.responses[1].response_type], [false, "ephemeral"]);
-    assert.deepEqual(slack.responses[1].blocks[1].elements.map((e) => e.value), ["dana"], "@jake's only note was just resolved, so only @dana has open notes");
+    assert.deepEqual(slack.responses[1].blocks[1].elements.map((e) => e.value), ["jake", "dana"], "the name that matches their Slack username first, even though its only note was just resolved");
 
     await press("cl_reopen", value, { user: "U0JAKE", username: "jake" });
     assert.equal(slack.responses.length, 3, "not asked a second time");
@@ -815,4 +827,141 @@ test("/commentlayer help describes every command there is, and nothing that isn'
   const manifest = JSON.parse(await (await import("node:fs/promises")).readFile(new URL("../slack/manifest.json", import.meta.url), "utf8"));
   const hint = manifest.features.slash_commands[0].usage_hint;
   for (const word of ["layers", "who", "iam", "link", "unlink", "help"]) assert.ok(hint.includes(word), `usage hint is missing ${word}`);
+});
+
+test("connecting to a public channel adds the bot to it, so nobody has to invite it", async () => {
+  const { call, command } = boot();
+  const layer = await mint(call, "Redesign");
+  const base = `/api/l/${layer.id}`;
+  await withSlack(async (slack) => {
+    slack.public = true;
+    const { out } = await install(call, layer);
+    assert.equal(new URL(out.headers.get("location")).searchParams.get("scope"), "incoming-webhook,chat:write,commands,channels:join");
+    assert.deepEqual(slack.joins, [{ auth: "Bearer xoxb-SECRET-TOKEN", channel: "C0REV" }], "joins the channel that was picked, and only that one");
+    const fine = slack.hooks[0].blocks.at(-1).elements[0].text;
+    assert.match(fine, /A message updates in place when its note is resolved\./);
+    assert.doesNotMatch(fine, /invite|Add </, "nothing left for anyone to set up");
+    await command("iam jake");
+    const one = await (await call("POST", `${base}/comments`, { key: layer.key, token: "ann", body: note("@jake first") })).json();
+    assert.deepEqual(slack.posts.map((m) => m.channel), ["C0REV"], "posted as the bot from the first note");
+    assert.equal(slack.hooks.length, 1, "only the welcome went by webhook");
+    await call("PATCH", `${base}/comments/${one.id}`, { key: layer.key, token: "ann", body: { resolved: true, by: "Ann" } });
+    assert.deepEqual(slack.updates.map((u) => u.channel), ["C0REV", "D0JAKE"], "rewritten in place");
+    assert.equal(slack.hooks.length, 1, "and no extra line");
+    // connecting again finds the bot already there
+    await install(call, layer);
+    assert.equal(slack.joins.length, 2);
+    assert.match(slack.hooks.at(-1).text, /connected to \*Redesign\* again/);
+  });
+});
+
+test("a channel the bot can't add itself to still works, and says how to get updates in place", async () => {
+  for (const joinError of ["method_not_supported_for_channel_type", "missing_scope", "is_archived"]) {
+    const { call } = boot();
+    const layer = await mint(call, "Redesign");
+    await withSlack(async (slack) => {
+      slack.joinError = joinError;
+      const { back } = await install(call, layer);
+      assert.equal(back.status, 200, joinError);
+      assert.match(await back.text(), /connected/i);
+      const fine = slack.hooks[0].blocks.at(-1).elements[0].text;
+      assert.match(fine, /Add <@U0BOT> to this channel \(`\/invite`\)/);
+      assert.match(fine, /until then a resolved note gets a one-line reply here/);
+    });
+  }
+});
+
+test("the one-line reply counts against the layer's hourly allowance and never repeats for bot-posted notes", async () => {
+  const { call } = boot();
+  const layer = await mint(call, "Redesign");
+  const base = `/api/l/${layer.id}`;
+  await withSlack(async (slack) => {
+    await install(call, layer);
+    const one = await (await call("POST", `${base}/comments`, { key: layer.key, token: "ann", body: note("@jake by webhook") })).json();
+    // an unassigned note was never announced, so resolving it says nothing
+    const quiet = await (await call("POST", `${base}/comments`, { key: layer.key, token: "ann", body: note("nobody") })).json();
+    slack.hooks.length = 0;
+    await call("PATCH", `${base}/comments/${quiet.id}`, { key: layer.key, token: "ann", body: { resolved: true } });
+    assert.equal(slack.hooks.length, 0);
+    for (let i = 0; i < 70; i++) await call("PATCH", `${base}/comments/${one.id}`, { key: layer.key, token: "ann", body: { resolved: i % 2 === 0 } });
+    assert.ok(slack.hooks.length > 0 && slack.hooks.length <= 60, `capped: ${slack.hooks.length}`);
+  });
+});
+
+test("the name buttons are offered even when every note is already resolved", async () => {
+  const { call, command } = boot();
+  const layer = await mint(call, "Redesign");
+  const base = `/api/l/${layer.id}`;
+  await withSlack(async () => {
+    await install(call, layer);
+    const one = await (await call("POST", `${base}/comments`, { key: layer.key, token: "ann", body: note("@jake @bill done already") })).json();
+    await call("PATCH", `${base}/comments/${one.id}`, { key: layer.key, token: "ann", body: { resolved: true } });
+    const asked = await command("");
+    assert.match(asked.text, /^Which one is you\?/);
+    assert.deepEqual(asked.blocks[1].elements.map((b) => b.text.text), ["@bill", "@jake"]);
+  });
+});
+
+test("feedback: the form's endpoint posts to the operator's Slack, keeps nothing, and is off unless a webhook is set", async () => {
+  const HOOK = "https://hooks.slack.com/services/T0OPS/B0OPS/feedbacksecret";
+  const post = (call, body, raw) => call("POST", "/api/feedback", raw === undefined ? { body } : { raw });
+  // off: no webhook, or something that isn't Slack's
+  for (const extra of [CLIENT, { ...CLIENT, FEEDBACK_WEBHOOK: "https://evil.example/services/x" }]) {
+    const { call, command } = boot(extra);
+    await withSlack(async (slack) => {
+      assert.deepEqual(await (await call("GET", "/api/feedback")).json(), { available: false });
+      assert.equal((await post(call, { message: "hello" })).status, 404);
+      assert.equal(slack.hooks.length + slack.other.length, 0);
+      const layer = await mint(call);
+      await install(call, layer);
+      assert.doesNotMatch((await command("help")).text, /feedback/i, "no link to a form that isn't there");
+    });
+  }
+  const { call, command, objects } = boot({ ...CLIENT, FEEDBACK_WEBHOOK: HOOK });
+  await withSlack(async (slack) => {
+    assert.deepEqual(await (await call("GET", "/api/feedback")).json(), { available: true });
+    const ok = await post(call, { message: "  The pin <b>moved</b> & then\nvanished <!channel> <@U123>  ", email: "ann@example.com", from: "slack" });
+    assert.deepEqual([ok.status, await ok.json()], [200, { ok: true }]);
+    assert.equal(slack.hooks.length, 1);
+    assert.equal(slack.hooks[0].url, HOOK);
+    const sent = JSON.stringify(slack.hooks[0]);
+    assert.match(slack.hooks[0].blocks[0].text.text, /^:speech_balloon: \*CommentLayer feedback\*\n> The pin &lt;b&gt;moved&lt;\/b&gt; &amp; then\n> vanished &lt;!channel&gt; &lt;@U123&gt;$/);
+    assert.equal(slack.hooks[0].blocks[1].elements[0].text, "Reply to: ann@example.com · From: slack");
+    assert.doesNotMatch(sent, /<!channel>|<@U123>/, "nothing typed can ping the channel");
+    // refused, each with a reason, and nothing sent
+    slack.hooks.length = 0;
+    for (const [body, status, why] of [[{}, 400, /few words/], [{ message: "   " }, 400, /few words/], [{ message: 5 }, 400, /few words/], [{ message: "x".repeat(2001) }, 400, /2,000/], [{ message: "hi", email: "not an email" }, 400, /email/], [{ message: "hi", email: "a@b" }, 400, /email/], [{ message: "hi", email: "<!channel>@x.com" }, 400, /email/]]) {
+      const r = await post(call, body);
+      assert.equal(r.status, status, JSON.stringify(body).slice(0, 40));
+      assert.match((await r.json()).error, why);
+    }
+    assert.equal((await post(call, undefined, "not json")).status, 400);
+    assert.equal((await post(call, undefined, JSON.stringify({ message: "x".repeat(9000) }))).status, 400);
+    assert.equal(slack.hooks.length, 0);
+    // the hidden field: told it worked, nothing sent
+    assert.deepEqual(await (await post(call, { message: "buy pills", website: "http://spam.example" })).json(), { ok: true });
+    assert.equal(slack.hooks.length, 0);
+    // no email, odd `from`
+    await post(call, { message: "short", from: "<script>" });
+    assert.equal(slack.hooks[0].blocks[1].elements[0].text, "No reply address · From: script");
+    // Slack down: the person is told, not thanked
+    slack.hookStatus = 500;
+    assert.equal((await post(call, { message: "lost?" })).status, 502);
+    slack.hookStatus = 200;
+    // capped per hour, for everyone together
+    slack.hooks.length = 0;
+    let last;
+    for (let i = 0; i < 40; i++) last = await post(call, { message: `flood ${i}` });
+    assert.equal(last.status, 429);
+    assert.ok(slack.hooks.length <= 30 && slack.hooks.length >= 25, String(slack.hooks.length));
+    // nothing of the feedback is stored
+    for (const [name, o] of objects) for (const [k, v] of o.storage.map) assert.doesNotMatch(JSON.stringify(v), /flood|ann@example|pin/, `${name}/${k}`);
+    // the help in Slack points at the form
+    const layer = await mint(call);
+    await install(call, layer);
+    const help = (await command("help")).text;
+    assert.match(help, /Something broken, confusing or missing\? <https:\/\/[^|>]+\/feedback\?from=slack\|Tell us>\.$/);
+    assert.equal((await command("banana")).text, help);
+    assert.equal((await call("PUT", "/api/feedback")).status, 404);
+  });
 });

@@ -2,6 +2,7 @@
 #
 #   npx wrangler kv namespace create COMMENTS     # paste the id below
 #   npx wrangler secret put ADMIN_TOKEN           # optional, single-tenant backend only
+#   npx wrangler secret put FEEDBACK_WEBHOOK      # optional: a Slack incoming webhook of yours; turns on the form at /feedback
 #   npx wrangler secret put SLACK_CLIENT_ID       # optional, all three: the Slack app (see README.md, "Slack")
 #   npx wrangler secret put SLACK_CLIENT_SECRET
 #   npx wrangler secret put SLACK_SIGNING_SECRET

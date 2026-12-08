@@ -19,7 +19,7 @@ const JOIN_URL = `${HOSTED_API}/join`;
 
 type Settings = { layers: Layer[]; activeLayer: string; values: Record<string, string | null> };
 
-const VALUE_KEYS = ["cl-token", "cl-name", "cl-admin", "cl-theme"];
+const VALUE_KEYS = ["cl-token", "cl-name", "cl-admin", "cl-theme", "cl-sent"];
 const LOCAL_BASE = "https://layer.commentlayer.local/api/commentlayer";
 
 async function settings(): Promise<Settings> {

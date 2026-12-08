@@ -154,6 +154,8 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
     version: c.version,
     assignees: c.assignees ?? [],
     mine: admin || (!!tokenHash && c.owner === tokenHash),
+    // `mine` means "may edit", which an admin may for every note; `own` means this browser wrote it.
+    own: !!tokenHash && c.owner === tokenHash,
     votes: { up: (c.reactions?.up ?? []).length, down: (c.reactions?.down ?? []).length },
     myVote: (VOTES as readonly string[]).find((v) => !!tokenHash && (c.reactions?.[v] ?? []).includes(tokenHash)) ?? null,
   });

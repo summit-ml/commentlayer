@@ -7,7 +7,7 @@ const R = process.env.CL_REPO;
 const { default: worker, Layer } = await import(path.join(R, "worker/src/index.ts"));
 const PUB = path.join(R, "worker/public");
 
-const slack = { sent: [], dms: [], posts: [], updates: [], member: false, responses: [], oauth: [], status: 200, team: { id: "T0ACME", name: "Acme" } };
+const slack = { sent: [], dms: [], posts: [], updates: [], joins: [], public: false, member: false, responses: [], oauth: [], status: 200, team: { id: "T0ACME", name: "Acme" } };
 const APP = { SLACK_CLIENT_ID: "111.222", SLACK_CLIENT_SECRET: "client-secret", SLACK_SIGNING_SECRET: "signing-secret", SLACK_AUTHORIZE_URL: "http://localhost:8790/__slack/authorize", SLACK_API_URL: "https://slack.com/api" };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
@@ -16,6 +16,7 @@ globalThis.fetch = async (url, init) => {
   if (u.startsWith("https://hooks.slack.com/")) { slack.responses.push({ url: u, ...JSON.parse(init.body) }); return new Response("ok"); }
   if (u === "https://slack.com/api/oauth.v2.access") { const b = Object.fromEntries(new URLSearchParams(String(init.body))); slack.oauth.push(b); const [, channel] = b.code.split("~"); return Response.json(b.code.startsWith("good~") ? { ok: true, access_token: "xoxb-e2e-token", bot_user_id: "U0BOT", team: slack.team, incoming_webhook: { channel: "#" + channel, channel_id: "C0" + channel.toUpperCase(), url: `https://hooks.slack.com/services/${slack.team.id}/B0/${channel}secret` } } : { ok: false, error: "invalid_code" }); }
   if (u === "https://slack.com/api/chat.postMessage") { const m = JSON.parse(init.body); if (m.channel.startsWith("C")) { if (!slack.member) return Response.json({ ok: false, error: "not_in_channel" }); slack.posts.push(m); return Response.json({ ok: true, channel: m.channel, ts: `9.${slack.posts.length}` }); } slack.dms.push(m); return Response.json({ ok: true, channel: "D" + m.channel.slice(1), ts: `1.${slack.dms.length}` }); }
+  if (u === "https://slack.com/api/conversations.join") { const m = JSON.parse(init.body); slack.joins.push(m); if (!slack.public) return Response.json({ ok: false, error: "method_not_supported_for_channel_type" }); slack.member = true; return Response.json({ ok: true, channel: { id: m.channel, is_member: true } }); }
   if (u === "https://slack.com/api/chat.update") { slack.updates.push(JSON.parse(init.body)); return Response.json({ ok: true }); }
   return realFetch(url, init);
 };
@@ -38,7 +39,7 @@ const body = (req) => new Promise((ok) => { const c = []; req.on("data", (d) => 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost:8790");
   if (url.pathname === "/__slack") {
-    if (req.method === "POST") { const b = JSON.parse((await body(req)).toString() || "{}"); if (b.status) slack.status = b.status; if (b.clear) { slack.sent.length = 0; slack.dms.length = 0; slack.responses.length = 0; slack.posts.length = 0; slack.updates.length = 0; } if ("member" in b) slack.member = !!b.member; if (b.app === true) Object.assign(env, APP); if (b.app === false) for (const k of Object.keys(APP)) delete env[k]; if (b.team) slack.team = b.team; }
+    if (req.method === "POST") { const b = JSON.parse((await body(req)).toString() || "{}"); if (b.status) slack.status = b.status; if (b.clear) { slack.sent.length = 0; slack.dms.length = 0; slack.responses.length = 0; slack.posts.length = 0; slack.updates.length = 0; } if ("member" in b) slack.member = !!b.member; if ("feedback" in b) { if (b.feedback) env.FEEDBACK_WEBHOOK = "https://hooks.slack.com/services/T0OPS/B0OPS/feedback"; else delete env.FEEDBACK_WEBHOOK; } if ("public" in b) slack.public = !!b.public; if (b.clear) slack.joins.length = 0; if (b.app === true) Object.assign(env, APP); if (b.app === false) for (const k of Object.keys(APP)) delete env[k]; if (b.team) slack.team = b.team; }
     res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }); res.end(JSON.stringify(slack)); return;
   }
   // Slack's install screen, reduced to what matters: which channel, and Allow or Cancel.
@@ -48,7 +49,7 @@ http.createServer(async (req, res) => {
     res.end(`<!doctype html><title>Fake Slack</title><body style="font:16px system-ui;padding:40px"><h1>CommentLayer is requesting permission to access ${slack.team.name}</h1><p id="scopes">${q.get("scope")}</p><p id="client">${q.get("client_id")}</p><select id="channel"><option>reviews</option><option>design</option></select> <a id="allow" href="#">Allow</a> <a id="cancel" href="${back}?error=access_denied&state=${st}">Cancel</a><script>document.getElementById("allow").onclick=(e)=>{e.preventDefault();location.href=${JSON.stringify(back)}+"?code=good~"+document.getElementById("channel").value+"&state=${st}"}</script>`);
     return;
   }
-  const file = path.join(PUB, url.pathname === "/join" ? "join.html" : url.pathname === "/list" ? "list.html" : url.pathname === "/privacy" ? "privacy.html" : url.pathname);
+  const file = path.join(PUB, url.pathname === "/join" ? "join.html" : url.pathname === "/list" ? "list.html" : url.pathname === "/privacy" ? "privacy.html" : url.pathname === "/feedback" ? "feedback.html" : url.pathname);
   if (req.method === "GET" && !url.pathname.startsWith("/api/") && url.pathname !== "/" && url.pathname !== "/install" && file.startsWith(PUB) && fs.existsSync(file) && fs.statSync(file).isFile()) {
     res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" }); res.end(fs.readFileSync(file)); return;
   }

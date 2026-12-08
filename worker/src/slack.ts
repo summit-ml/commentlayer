@@ -20,7 +20,9 @@ import type { Comment } from "../../src/core.ts";
 export type SlackEnv = { SLACK_CLIENT_ID?: string; SLACK_CLIENT_SECRET?: string; SLACK_SIGNING_SECRET?: string; SLACK_AUTHORIZE_URL?: string; SLACK_API_URL?: string };
 
 /** The scopes the app asks for. No member list, no message history, no channel list. */
-export const SLACK_SCOPES = ["incoming-webhook", "chat:write", "commands"];
+// `channels:join` lets the bot add itself to the public channel picked at install, which is what makes its
+// messages there editable later. It is used for that one channel and nothing else.
+export const SLACK_SCOPES = ["incoming-webhook", "chat:write", "commands", "channels:join"];
 export const slackReady = (env: SlackEnv) => !!(env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET && env.SLACK_SIGNING_SECRET);
 const apiBase = (env: SlackEnv) => (env.SLACK_API_URL || "https://slack.com/api").replace(/\/$/, "");
 
@@ -148,6 +150,11 @@ async function callSlack(env: SlackEnv, token: string, method: string, body: Rec
  */
 export const postMessage = (env: SlackEnv, token: string, to: string, message: Message) => callSlack(env, token, "chat.postMessage", { channel: to, ...message, ...quiet });
 /** Rewrites a message the bot sent earlier. */
+/**
+ * Adds the bot to a public channel. Returns "" when it is in (Slack answers ok, with a warning, when it
+ * already was). A private channel can't be joined this way: someone in it has to add the app.
+ */
+export const joinChannel = async (env: SlackEnv, token: string, channel: string) => (/^C[A-Z0-9]{2,31}$/.test(channel) ? (await callSlack(env, token, "conversations.join", { channel })).error : "not_a_public_channel");
 export const updateMessage = (env: SlackEnv, token: string, channel: string, ts: string, message: Message) => callSlack(env, token, "chat.update", { channel, ts, ...message });
 /** Slack's way of saying the workspace no longer has the app. */
 export const tokenDead = (error: string) => ["token_revoked", "invalid_auth", "account_inactive", "token_expired", "not_authed"].includes(error);
@@ -208,9 +215,9 @@ export function settledMessage(layerId: string, layerName: string, c: Note, stat
  * What a channel sees when a layer is connected to it: once, short, and enough to use it without
  * reading anything else. Connecting again to the same channel gets one line instead.
  */
-export function welcomeMessage(layerName: string, botUserId: string, again: boolean): Message {
+export function welcomeMessage(layerName: string, botUserId: string, again: boolean, joined = false): Message {
   const name = `*${slackText(layerName)}*`;
-  if (again) return { text: `CommentLayer is connected to ${name} again. Nothing else changed.` };
+  if (again) return { text: `CommentLayer is connected to ${name} again.${joined ? " Messages here update in place when a note is resolved." : ""}` };
   const bot = /^[UW][A-Z0-9]{2,31}$/.test(botUserId) ? `<@${botUserId}>` : "the CommentLayer app";
   const head = `:pushpin: *CommentLayer is connected to ${slackText(layerName)}*\nWhen someone assigns a review note with @name, it shows up here.`;
   const how = [
@@ -218,8 +225,16 @@ export function welcomeMessage(layerName: string, botUserId: string, again: bool
     "• `/commentlayer` shows the notes that are open for you. `/commentlayer layers` shows what's connected.",
     "• The first time, `/commentlayer` asks which name is yours. After that I'll message you directly when a note is assigned to you.",
   ].join("\n");
-  const fine = `That's all that posts here: assignments, new rounds, and a summary when someone sends one. Add ${bot} to this channel and these messages also update when a note is resolved somewhere else. \`/commentlayer help\` shows this again.`;
+  const fine = joined
+    ? `That's all that posts here: assignments, new rounds, and a summary when someone sends one. A message updates in place when its note is resolved. \`/commentlayer help\` shows this again.`
+    : `That's all that posts here: assignments, new rounds, and a summary when someone sends one. Add ${bot} to this channel (\`/invite\`) and a message updates in place when its note is resolved; until then a resolved note gets a one-line reply here. \`/commentlayer help\` shows this again.`;
   return { text: `CommentLayer is connected to ${name}. Assignments post here. Type /commentlayer to pick your name and get your own notes as direct messages.`, blocks: [section(head), section(how), context(fine)] };
+}
+/** One line for a channel whose earlier message about a note can't be rewritten (it went through the webhook). */
+export function settledLine(layerName: string, c: Note, status: string): Message {
+  const where = openUrl(c) ? `<${openUrl(c)}|${slackText(c.page)}>` : slackText(c.page);
+  const line = `${c.resolved ? ":white_check_mark:" : ":leftwards_arrow_with_hook:"} ${status} · *${slackText(layerName)}* · ${where}: “${slackText(clip(c.text.replace(/\s+/g, " "), 140))}”`;
+  return { text: clip(line, TEXT_MAX), blocks: [context(line)] };
 }
 /** One line when a new round starts. */
 export function roundMessage(layerName: string, label: string, earlier: string, stillOpen: number): Message {
@@ -251,7 +266,7 @@ export function mineMessage(handles: string[], groups: { layerId: string; layerN
 }
 
 /**
- * "Which one is you?": the handles that have open notes and nobody linked to them, one button each.
+ * "Which one is you?": the handles assigned in the current round that nobody is linked to, one button each.
  * A press links the handle to whoever pressed it. `likely` is the one that matches their Slack username.
  */
 export function whoMessage(candidates: { handle: string; open: number }[], likely: string): Message {
@@ -279,6 +294,18 @@ export const HELP = [
   "",
   "Replies to these commands are visible only to you.",
 ].join("\n");
+
+/** The help, with where to send feedback when this server takes it. */
+export const helpText = (feedbackUrl = "") => (feedbackUrl ? `${HELP}\nSomething broken, confusing or missing? <${feedbackUrl}|Tell us>.` : HELP);
+
+/** Feedback from the form at /feedback, as it lands in the channel of whoever runs this server. Everything typed goes in as text. */
+export function feedbackMessage(f: { message: string; email: string; from: string }): Message {
+  const tail = [f.email ? `Reply to: ${slackText(f.email)}` : "No reply address", f.from ? `From: ${slackText(f.from)}` : ""].filter(Boolean).join(" · ");
+  const body = `> ${slackText(f.message).replace(/\n/g, "\n> ")}`;
+  return { text: clip(`CommentLayer feedback\n${body}\n${tail}`, TEXT_MAX), blocks: [section(`:speech_balloon: *CommentLayer feedback*\n${body}`), context(tail)] };
+}
+/** Only Slack's own webhook addresses are ever posted to. */
+export const isSlackWebhook = (url: string) => /^https:\/\/hooks\.slack(-gov)?\.com\/services\/[A-Za-z0-9/_-]+$/.test(url);
 
 /** The page shown in the browser at the end of an install. Text only ever goes in as text. */
 export function resultPage(title: string, detail: string, ok: boolean): Response {

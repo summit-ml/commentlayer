@@ -1,5 +1,5 @@
 import { createCommentStore, createHandler, normalizeHandle, sha256, type Persistence, type StoreData } from "../../src/core.ts";
-import { HELP, assignedMessage, authorizeUrl, clip, directMessage, exchangeCode, layersMessage, linkedText, noteLink, whoMessage, mineMessage, pageUrl, postMessage, postWebhook, readState, respond, resultPage, roundMessage, settledMessage, updateMessage, welcomeMessage, signState, slackReady, slackText, tokenDead, verifySlackRequest, type Install, type Message, type SlackEnv } from "./slack.ts";
+import { helpText, feedbackMessage, isSlackWebhook, assignedMessage, joinChannel, settledLine, authorizeUrl, clip, directMessage, exchangeCode, layersMessage, linkedText, noteLink, whoMessage, mineMessage, pageUrl, postMessage, postWebhook, readState, respond, resultPage, roundMessage, settledMessage, updateMessage, welcomeMessage, signState, slackReady, slackText, tokenDead, verifySlackRequest, type Install, type Message, type SlackEnv } from "./slack.ts";
 
 /**
  * CommentLayer on Cloudflare Workers.
@@ -32,7 +32,8 @@ import { HELP, assignedMessage, authorizeUrl, clip, directMessage, exchangeCode,
  * the bare hostname lands on the join page, which introduces CommentLayer when there is no invite.
  */
 
-type Env = { COMMENTS: KVNamespace; LAYERS: DurableObjectNamespace; STORE_URL: string; ADMIN_TOKEN?: string; LAYER_TTL_DAYS?: string } & SlackEnv;
+/** `FEEDBACK_WEBHOOK`: a Slack incoming webhook of whoever runs this server. Set, the form at /feedback posts there; unset, there is no form. */
+type Env = { COMMENTS: KVNamespace; LAYERS: DurableObjectNamespace; STORE_URL: string; ADMIN_TOKEN?: string; LAYER_TTL_DAYS?: string; FEEDBACK_WEBHOOK?: string } & SlackEnv;
 
 type LayerRecord = StoreData & { name: string; keyHash: string; adminHash: string; createdAt: string; touchedAt: string };
 /** Where a layer posts in Slack when the app is installed. The bot token is not here: it stays with the workspace. */
@@ -66,6 +67,10 @@ const ttlSeconds = (env: Env) => DAY * (Number(env.LAYER_TTL_DAYS) || 30);
 // Only Slack's own webhook host is accepted, so a layer can never be pointed at an arbitrary address.
 const SLACK_HOOK = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9_\/-]{10,200}$/;
 const HOOK_LIMIT = 60;
+// Feedback from everyone, per hour: enough for a busy day, too few to bury a channel.
+const FEEDBACK_LIMIT = 30;
+const FEEDBACK = "feedback:all";
+const feedbackOn = (env: Env) => isSlackWebhook(env.FEEDBACK_WEBHOOK ?? "");
 const HOUR = 3_600_000;
 const teamName = (teamId: string) => `slack-team:${teamId}`;
 
@@ -73,9 +78,31 @@ const teamName = (teamId: string) => `slack-team:${teamId}`;
  * Calls an object with one of the operations only this Worker uses ("team" on a workspace, "slack" on
  * a layer). Requests from outside can never reach these: the routes below choose every operation.
  */
-async function inner<T = Record<string, any>>(env: Env, name: string, op: "team" | "slack", body: Record<string, unknown>): Promise<T> {
+async function inner<T = Record<string, any>>(env: Env, name: string, op: "team" | "slack" | "feedback", body: Record<string, unknown>): Promise<T> {
   const res = await env.LAYERS.get(env.LAYERS.idFromName(name)).fetch(new Request(`https://layer/${op}/${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   return (await res.json()) as T;
+}
+/** The form at /feedback: one message, an optional reply address, straight to the operator's Slack. Nothing is kept here. */
+async function feedback(req: Request, env: Env): Promise<Response> {
+  if (req.method === "GET") return json({ available: feedbackOn(env) });
+  if (req.method !== "POST") return json({ error: "Not found." }, 404);
+  if (!feedbackOn(env)) return json({ error: "This server doesn't take feedback. Open an issue on GitHub instead." }, 404);
+  const raw = await req.text().catch(() => "");
+  let body: Record<string, unknown> = {};
+  try { body = raw.length <= 8000 ? ((JSON.parse(raw) ?? {}) as Record<string, unknown>) : {}; } catch {}
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const message = text(body.message);
+  const email = text(body.email);
+  const from = text(body.from).replace(/[^a-z0-9-]/gi, "").slice(0, 24);
+  if (!message) return json({ error: "Write a few words first." }, 400);
+  if (message.length > 2000) return json({ error: "That's over 2,000 characters. Shorten it, or send it in two parts." }, 400);
+  if (email && !/^[^\s@<>]{1,64}@[^\s@<>]{1,180}\.[^\s@<>]{2,}$/.test(email)) return json({ error: "That email address doesn't look right. Fix it, or leave it empty." }, 400);
+  // A field people never see. Something that fills it in is told all went well.
+  if (text(body.website)) return json({ ok: true });
+  const { ok } = await inner<{ ok?: boolean }>(env, FEEDBACK, "feedback", {});
+  if (!ok) return json({ error: "A lot of feedback has come in this hour. Try again later." }, 429);
+  const failed = await postWebhook(env.FEEDBACK_WEBHOOK!, feedbackMessage({ message, email, from }));
+  return failed ? json({ error: "That didn't go through. Try again in a moment." }, 502) : json({ ok: true });
 }
 const ephemeral = (message: Message | string) => new Response(JSON.stringify({ response_type: "ephemeral", ...(typeof message === "string" ? { text: message } : message) }), { headers: { "Content-Type": "application/json; charset=utf-8" } });
 
@@ -95,6 +122,8 @@ export default {
       inner.headers.set("X-Layer-Origin", url.origin);
       return env.LAYERS.get(env.LAYERS.idFromName(name)).fetch(inner);
     };
+
+    if (url.pathname === "/api/feedback") return feedback(req, env);
 
     if (url.pathname === "/api/layers" && req.method === "POST") return send(rand(9), "mint");
 
@@ -134,7 +163,9 @@ async function slackRoutes(req: Request, env: Env, url: URL, ctx?: { waitUntil(p
     if (!ok || !code || cookie !== ok.nonce) return resultPage("That link has expired", "Start again from CommentLayer, in the same browser: open All comments, then Send review, then Add to Slack.", false);
     const install = await exchangeCode(env, code, redirectUri);
     if ("error" in install) return resultPage("Slack wasn't connected", install.error, false);
-    const attached = await inner(env, ok.layerId, "slack", { do: "attach", install });
+    // The bot adds itself to the channel that was picked, so nobody has to invite it. A private channel refuses; the welcome says what to do then.
+    const joined = !(await joinChannel(env, install.token, install.channelId));
+    const attached = await inner(env, ok.layerId, "slack", { do: "attach", install, joined });
     if (attached.error) return resultPage("Slack wasn't connected", attached.error, false);
     await inner(env, teamName(install.teamId), "team", { do: "install", install, layerId: ok.layerId, layerName: attached.name });
     // A layer that was on another workspace leaves that workspace's list.
@@ -171,7 +202,8 @@ async function slackRoutes(req: Request, env: Env, url: URL, ctx?: { waitUntil(p
     const notConnected = "No layer is connected to this workspace yet. In CommentLayer, open *All comments*, then *Send review*, then *Add to Slack*.";
     const words = (form.get("text") || "").trim().split(/\s+/).filter(Boolean);
     const cmd = (words[0] || "mine").toLowerCase();
-    if (cmd === "help") return ephemeral(HELP);
+    const help = helpText(feedbackOn(env) ? `${url.origin}/feedback?from=slack` : "");
+    if (cmd === "help") return ephemeral(help);
     if (!team.exists) return ephemeral(notConnected);
 
     if (cmd === "iam" || cmd === "link") {
@@ -198,7 +230,7 @@ async function slackRoutes(req: Request, env: Env, url: URL, ctx?: { waitUntil(p
       const all = await Promise.all(Object.keys(team.layers).slice(0, 20).map((layerId) => inner<{ name?: string; channel?: string; round?: string; open?: number; unassigned?: number }>(env, layerId, "slack", { do: "summary", teamId })));
       return ephemeral(layersMessage(all.filter((l) => l.name).map((l) => ({ name: l.name!, channel: l.channel || "", round: l.round || "Round 1", open: l.open || 0, unassigned: l.unassigned || 0 })).sort((a, b) => a.name.localeCompare(b.name))));
     }
-    if (cmd !== "mine") return ephemeral(HELP);
+    if (cmd !== "mine") return ephemeral(help);
 
     const handles = Object.keys(team.people).filter((h) => team.people[h] === userId).sort();
     if (!handles.length) {
@@ -311,6 +343,7 @@ export class Layer {
       };
       return createHandler(() => createCommentStore({ persistence, adminToken: this.env.ADMIN_TOKEN }), { base: `/single/${id}`, cors: true })(req);
     }
+    if (op === "feedback") return json({ ok: await this.allow(FEEDBACK_LIMIT) });
     if (op === "team") return this.team(((await req.json().catch(() => ({}))) ?? {}) as Record<string, any>);
 
     const save = async (rec: LayerRecord) => {
@@ -352,7 +385,7 @@ export class Layer {
         // Kept from when the layer's creator started the install, with their invite key in hand.
         const started = (await storage.get<{ key: string; origin: string }>("slackStart")) ?? { key: slack?.key ?? "", origin: slack?.origin ?? "" };
         const next: LayerSlack = { ...started, layerId: id, teamId: install.teamId, teamName: install.teamName, channel: install.channel, channelId: install.channelId, webhook: install.webhook };
-        const failed = await postWebhook(next.webhook, welcomeMessage(layer.name, install.botUserId, !!slack && slack.teamId === next.teamId && slack.channelId === next.channelId));
+        const failed = await postWebhook(next.webhook, welcomeMessage(layer.name, install.botUserId, !!slack && slack.teamId === next.teamId && slack.channelId === next.channelId, !!body.joined));
         if (failed) return json({ error: failed });
         await storage.put("slack", next);
         await storage.delete("slackStart");
@@ -378,7 +411,8 @@ export class Layer {
       if (body.do === "handles") {
         const round = layer.versions[layer.versions.length - 1]?.id;
         const handles: Record<string, number> = {};
-        for (const c of layer.comments) if (c.version === round && !c.resolved) for (const h of c.assignees ?? []) handles[h] = (handles[h] ?? 0) + 1;
+        // Everyone assigned anything in this round, with how much of it is still open: someone whose notes are all resolved is still someone.
+        for (const c of layer.comments) if (c.version === round) for (const h of c.assignees ?? []) handles[h] = (handles[h] ?? 0) + (c.resolved ? 0 : 1);
         return json({ handles });
       }
       if (body.do === "summary") {
@@ -534,7 +568,11 @@ export class Layer {
       if (got?.ok && got.ts) {
         refs[item.note] = [...(refs[item.note] ?? []), { channel: got.channel, ts: got.ts }].slice(-8);
         changed = true;
-      } else if (item.channel) await postWebhook(slack.webhook, item.message);
+      } else if (item.channel && !(await postWebhook(slack.webhook, item.message))) {
+        // No timestamp: it went through the webhook, so it can't be rewritten later, only followed up.
+        refs[item.note] = [...(refs[item.note] ?? []).filter((r) => r.ts), { channel: slack.channelId, ts: "" }].slice(-8);
+        changed = true;
+      }
     }
     if (changed) {
       // Notes that no longer exist take their message locations with them.
@@ -546,7 +584,12 @@ export class Layer {
 
   /** Rewrites every message the bot sent about a note to show how it stands now. */
   async settle(slack: LayerSlack, id: string, layerName: string, c: { id: string; page: string; text: string; author: string; resolved: boolean; assignees?: string[] }, status: string) {
-    const at = ((await this.state.storage.get<Refs>("refs")) ?? {})[c.id] ?? [];
+    let at = ((await this.state.storage.get<Refs>("refs")) ?? {})[c.id] ?? [];
+    if (!at.length) return;
+    const linked = { ...c, open: noteLink(slack.origin ?? "", slack.key ?? "", id, layerName, c) };
+    // The channel was told through the webhook and has nothing of the bot's to rewrite: say so in one line.
+    if (at.some((r) => !r.ts) && !at.some((r) => r.ts && r.channel === slack.channelId) && (await this.allow())) await postWebhook(slack.webhook, settledLine(layerName, linked, status));
+    at = at.filter((r) => r.ts);
     if (!at.length) return;
     const message = settledMessage(id, layerName, { ...c, open: noteLink(slack.origin ?? "", slack.key ?? "", id, layerName, c) }, status);
     await inner(this.env, teamName(slack.teamId), "team", { do: "update", items: at.map((ref) => ({ ...ref, message })) }).catch(() => {});
@@ -621,10 +664,10 @@ export class Layer {
   }
 
   /** Counts a Slack message against the layer's hourly allowance; false when it is used up. */
-  async allow(): Promise<boolean> {
+  async allow(limit = HOOK_LIMIT): Promise<boolean> {
     const now = Date.now();
     const recent = ((await this.state.storage.get<number[]>("hooklog")) ?? []).filter((t) => now - t < HOUR);
-    if (recent.length >= HOOK_LIMIT) return false;
+    if (recent.length >= limit) return false;
     await this.state.storage.put("hooklog", [...recent, now]);
     return true;
   }

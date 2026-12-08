@@ -62,7 +62,7 @@ Without all three secrets the `/slack/*` routes answer 404 and the overlay offer
 
 | Route | What it does |
 | --- | --- |
-| `GET /slack/install?state=…` | Where `slack/start`'s link points. Checks the signed state, sets a ten-minute cookie holding its nonce, and redirects to Slack's install screen asking for `incoming-webhook`, `chat:write` and `commands`. |
+| `GET /slack/install?state=…` | Where `slack/start`'s link points. Checks the signed state, sets a ten-minute cookie holding its nonce, and redirects to Slack's install screen asking for `incoming-webhook`, `chat:write`, `commands` and `channels:join`. |
 | `GET /slack/oauth` | Slack's redirect back. Needs the state and the matching cookie, so only the browser that started an install can finish it. Trades the code for the bot token and the channel's webhook, posts a welcome message to the channel, and connects the layer only if Slack accepts it. |
 | `POST /slack/commands` | `/commentlayer` (your open notes in the current round of each connected layer, up to 20), `layers` (the connected layers, their channels and open counts), `iam <handle>`, `link <handle> @person`, `unlink <handle>`, `who`, `help`. Answers are visible only to the person who typed the command. |
 | `POST /slack/interact` | The "Mark resolved" and "Reopen" buttons: changes the note and rewrites the message to say who did it. Also the "Which one is you?" buttons, which link a handle to whoever pressed one. |
@@ -90,11 +90,14 @@ buttons do, and the `iam` step. Connecting again to the same channel gets one li
 
 A note resolved or reopened anywhere (a Slack button, the overlay, the list page) rewrites the
 messages the bot sent about it, and posts nothing new. That always covers direct messages. It
-covers the channel message only when the bot has been added to the channel
-(`/invite @CommentLayer`): the bot then posts there itself with `chat.postMessage` and can
-update what it posted. Otherwise the channel message goes through the webhook, which Slack gives
-no way to edit, and only the button pressed in Slack rewrites it. The Worker tries the bot first
-and falls back to the webhook, so no setting is needed.
+covers the channel message when the bot is a member of the channel: it then posts there itself
+with `chat.postMessage` and can update what it posted. At install the bot adds itself to the
+channel that was picked (`conversations.join`, the one use of `channels:join`), so for a public
+channel nobody has to do anything. A private channel can't be joined that way; someone in it
+adds the app with `/invite @CommentLayer`. Until then the channel message goes through the
+webhook, which Slack gives no way to edit, so a resolve or reopen made outside Slack posts one
+short line there instead. The Worker tries the bot first and falls back to the webhook, so no
+setting is needed.
 
 What is stored: per layer, the workspace and channel names, the channel's webhook, the
 layer's invite key (for the links above), and where
@@ -143,6 +146,11 @@ notes.
 - `/install`: redirects to `STORE_URL` in `wrangler.toml`.
 - `/`: redirects to `/join?from=site`, which shows the introduction instead of an invite.
 - `/privacy`: the privacy policy for the extension and hosted layers.
+- `/feedback`: a short form (a message and an optional reply address) for whoever runs the
+  server. It posts to the Slack incoming webhook in the `FEEDBACK_WEBHOOK` secret
+  (`POST /api/feedback`), keeps nothing, and takes 30 an hour from everyone together. Without
+  the secret the page says there is no form and points at GitHub issues, and `/commentlayer help`
+  in Slack leaves out its link to it.
 
 ## Single-tenant backend (for the embed)
 

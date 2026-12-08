@@ -80,7 +80,7 @@ try {
   await addNote(page, "#headline", "@pat tighten the embed headline");
   await addNote(page, "#fine", "no one");
   await openDrawer(page);
-  eq("embed: team row for pat", await page.$$eval(".cl-team-row", (n) => n.map((r) => [...r.children].map((c) => c.textContent).join("|"))), ["@pat|1 open|Copy link"]);
+  eq("embed: team row for pat", await page.$$eval(".cl-team-row", (n) => n.map((r) => [...r.children].map((c) => c.textContent).join("|"))), ["@pat|1 open · not sent|Copy link"]);
   await page.click(".cl-team-copy");
   const link = await clip(page);
   eq("embed: the personal link is the page itself with the handle", link, `${SITE}/embed#cl-as=pat`);
