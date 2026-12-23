@@ -55,6 +55,8 @@ function init(cfg) {
   // Until someone picks a handle, the first word of their name stands in, so "Jake R." already answers to @jake.
   const me = () => handle || handleOfName(name);
   const assigned = c => c.assignees || [];
+  const repliesOf = c => c.replies || [];
+  const countLabel = n => n + (n === 1 ? ' reply' : ' replies');
   const forMe = c => { const h = me(); return !!h && assigned(c).includes(h); };
   const mineOpen = c => forMe(c) && !c.resolved;
   const byCreated = (a, b) => a.createdAt.localeCompare(b.createdAt);
@@ -513,7 +515,7 @@ function init(cfg) {
         const meta = [c.author, when(c.createdAt), c.resolved ? 'resolved' : 'open'];
         if (votes.up) meta.push(votes.up + ' up'); if (votes.down) meta.push(votes.down + ' down');
         if (assigned(c).length) meta.push('for ' + assigned(c).map(h => '@' + h).join(' '));
-        lines.push(`${i + 1}. **${what}** · ${meta.join(' · ')}`, `   > ${c.text.replace(/\n/g, '\n   > ')}`, `   selector: \`${c.selector}\` · at ${pct(c.x)}, ${pct(c.y)}` + (c.vw && c.vh ? ` · viewport ${c.vw}×${c.vh}` : ''), '');
+        lines.push(`${i + 1}. **${what}** · ${meta.join(' · ')}`, `   > ${c.text.replace(/\n/g, '\n   > ')}`, ...repliesOf(c).map(r => `   ↳ ${r.author} (${when(r.createdAt)}): ${r.text.replace(/\n/g, ' ')}`), `   selector: \`${c.selector}\` · at ${pct(c.x)}, ${pct(c.y)}` + (c.vw && c.vh ? ` · viewport ${c.vw}×${c.vh}` : ''), '');
       });
     });
     return lines.join('\n');
@@ -591,6 +593,7 @@ function init(cfg) {
     ordered.forEach((c, i) => {
       const p = resolvePoint(c);
       const pin = el('button', { class: 'cl-pin' + (c.resolved ? ' cl-resolved' : '') + (viewingOld() ? ' cl-old' : ''), type: 'button', text: String(i + 1), title: `${c.author}: ${c.text.slice(0, 80)}`, 'data-id': c.id, onclick: e => { e.stopPropagation(); openPop(c, pin); } });
+      if (repliesOf(c).length) { pin.append(el('span', { class: 'cl-pin-replies', text: String(repliesOf(c).length), 'aria-hidden': 'true' })); pin.title += ` (${countLabel(repliesOf(c).length)})`; }
       pin.style.left = p.left + 'px';
       pin.style.top = p.top + 'px';
       layer.insertBefore(pin, kept);
@@ -617,7 +620,7 @@ function init(cfg) {
     if (c.version !== currentVersion) pop.append(el('div', { style: 'margin-bottom:8px' }, [el('span', { class: 'cl-round-pill', text: roundLabel(c.version) })]));
     if (c.resolved) pop.append(el('div', { style: 'margin-bottom:8px' }, [el('span', { class: 'cl-resolved-tag', text: 'Resolved' })]));
     const text = el('p', { class: 'cl-text', text: c.text });
-    pop.append(text, assignRow(c), reactionRow(c));
+    pop.append(text, assignRow(c), reactionRow(c), threadBlock(c));
     const actions = el('div', { class: 'cl-actions' });
     actions.append(el('button', { type: 'button', text: c.resolved ? 'Reopen' : 'Resolve', onclick: async () => {
       try { const u = await api('PATCH', `${API}/${c.id}`, { resolved: !c.resolved, by: name || undefined }); Object.assign(c, u); await refresh(); closePop(); toast(u.resolved ? 'Marked resolved.' : 'Reopened.'); } catch (err) { toast(err.message); }
@@ -643,6 +646,86 @@ function init(cfg) {
     layer.append(pop);
     activePop = pop;
     placePop(pop, parseFloat(pin.style.left), parseFloat(pin.style.top));
+  }
+
+  // The conversation under a note. It stays closed once it has replies, so a busy note is still one line tall; the choice is remembered for the tab.
+  function threadBlock(c) {
+    const list = repliesOf(c);
+    const key = 'cl-thread:' + c.id;
+    const box = el('div', { class: 'cl-thread' });
+    const body = el('div', { class: 'cl-thread-body' });
+    const history = el('div', { class: 'cl-thread-list' });
+    const chev = el('span', { class: 'cl-chev cl-thread-chev', 'aria-hidden': 'true' });
+    const last = list[list.length - 1];
+    const toggle = el('button', { class: 'cl-thread-toggle', type: 'button', 'aria-expanded': 'false', 'aria-label': list.length ? 'Show or hide the ' + countLabel(list.length) : 'Reply to this note', onclick: () => setOpen(body.hidden) }, [
+      chev,
+      el('span', { class: 'cl-thread-count', text: list.length ? countLabel(list.length) : 'Reply' }),
+      ...(last ? [el('span', { class: 'cl-thread-last', text: 'last from ' + last.author })] : [])
+    ]);
+    const setOpen = on => {
+      body.hidden = !on;
+      box.classList.toggle('is-open', on);
+      toggle.setAttribute('aria-expanded', String(on));
+      ss.set(key, on ? '1' : '0');
+      if (on) { const ta = body.querySelector('.cl-reply-new textarea'); if (ta && !list.length) ta.focus(); }
+    };
+    // Whatever changes, the note comes back from the server and its popover is drawn again, still open.
+    const reload = async note => {
+      Object.assign(c, note);
+      await refresh();
+      if (drawer) await openDrawer();
+      const fresh = comments.find(x => x.id === c.id);
+      const pin = layer.querySelector(`[data-id="${c.id}"]`);
+      if (fresh && pin) { openPop(fresh, pin); const ta = activePop && activePop.querySelector('.cl-reply-new textarea'); if (ta) ta.focus(); }
+    };
+    const url = r => `${API}/${c.id}/replies` + (r ? '/' + r.id : '');
+
+    list.forEach(r => {
+      const text = el('p', { class: 'cl-reply-text', text: r.text });
+      const tools = el('span', { class: 'cl-reply-tools' });
+      const item = el('div', { class: 'cl-reply' }, [
+        el('div', { class: 'cl-reply-meta' }, [el('b', { text: r.author }), el('span', { text: when(r.createdAt) + (r.updatedAt ? ' · edited' : '') }), tools]),
+        text
+      ]);
+      if (r.mine) {
+        tools.append(
+          el('button', { class: 'cl-reply-btn', type: 'button', text: 'Edit', onclick: () => {
+            const ta = el('textarea', { maxlength: '2000' }); ta.value = r.text;
+            const save = async () => {
+              const v = ta.value.trim(); if (!v) return;
+              try { await reload(await api('PATCH', url(r), { text: v })); toast('Reply updated.'); } catch (err) { toast(err.message); }
+            };
+            ta.addEventListener('keydown', ev => { if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') save(); });
+            text.replaceWith(el('div', { class: 'cl-field' }, [ta, mentionAssist(ta, () => {}), el('div', { class: 'cl-actions' }, [
+              el('button', { class: 'cl-primary', type: 'button', text: 'Save', onclick: save }),
+              el('button', { type: 'button', text: 'Cancel', onclick: () => reload({}) })
+            ])]));
+            tools.remove();
+            ta.focus();
+          } }),
+          el('button', { class: 'cl-reply-btn cl-reply-del', type: 'button', text: 'Delete', onclick: async () => {
+            if (!confirm('Delete this reply?')) return;
+            try { await reload(await api('DELETE', url(r))); toast('Reply deleted.'); } catch (err) { toast(err.message); }
+          } })
+        );
+      }
+      history.append(item);
+    });
+    if (list.length) body.append(history);
+
+    const ta = el('textarea', { placeholder: 'Reply. Type @ to bring someone in.', maxlength: '2000', rows: '2' });
+    const send = async () => {
+      const v = ta.value.trim(); if (!v) { ta.focus(); return; }
+      if (!name) { wantNameFocus = true; renderBar(); toast('Add your name first, then reply.'); return; }
+      ss.set(key, '1');
+      try { await reload(await api('POST', url(), { author: name, text: v })); toast('Reply posted.'); } catch (err) { toast(err.message); }
+    };
+    ta.addEventListener('keydown', ev => { if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') send(); });
+    body.append(el('div', { class: 'cl-reply-new cl-field' }, [ta, mentionAssist(ta, () => {}), el('div', { class: 'cl-actions' }, [el('button', { class: 'cl-primary', type: 'button', text: 'Reply', onclick: send })])]));
+
+    box.append(toggle, body);
+    setOpen(ss.get(key) === '1');
+    return box;
   }
 
   // Who a note is for. Anyone on the layer can add or remove a person, the same as resolving.
@@ -805,6 +888,7 @@ function init(cfg) {
           el('span', { class: 'cl-peek-who' }, [el('b', { text: c.author }), ' · ' + when(c.createdAt) + (c.resolved ? ' · resolved' : '') + (withPage ? ' · ' + (p === page ? 'this page' : pageLabel(p)) : '')]),
           el('span', { class: 'cl-item-text', text: c.text }),
           ...chipRow(c),
+          ...(repliesOf(c).length ? [el('span', { class: 'cl-item-replies', text: countLabel(repliesOf(c).length) })] : []),
           reactionRow(c)
         ])
       ]);

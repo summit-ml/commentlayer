@@ -27,9 +27,16 @@ export type Comment = {
   reactions?: Record<string, string[]>;
   /** Who the note is for: lowercase handles such as "jake" or "design". Writing `@jake` in the text assigns it. */
   assignees?: string[];
+  /** The conversation under the note, oldest first. Replies are not notes: they have no pin and do not count in rounds. */
+  replies?: Reply[];
 };
 
+/** One answer in a note's thread. `owner` is the hashed token of whoever wrote it. */
+export type Reply = { id: string; author: string; text: string; createdAt: string; updatedAt: string | null; owner: string };
+
 export const MAX_ASSIGNEES = 10;
+export const MAX_REPLIES = 40;
+export const MAX_REPLY_LENGTH = 2000;
 const HANDLE = /^[a-z0-9][a-z0-9_-]{0,29}$/;
 // An @ that follows a letter, digit or address character is part of an email address or a URL, not a mention.
 const MENTION = /(^|[^A-Za-z0-9._%+\/-])@([A-Za-z0-9][A-Za-z0-9_-]{0,29})(?![A-Za-z0-9_-])/g;
@@ -153,6 +160,14 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
     resolved: !!c.resolved,
     version: c.version,
     assignees: c.assignees ?? [],
+    replies: (c.replies ?? []).map((r) => ({
+      id: r.id,
+      author: r.author,
+      text: r.text,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      mine: admin || (!!tokenHash && r.owner === tokenHash),
+    })),
     mine: admin || (!!tokenHash && c.owner === tokenHash),
     // `mine` means "may edit", which an admin may for every note; `own` means this browser wrote it.
     own: !!tokenHash && c.owner === tokenHash,
@@ -171,8 +186,8 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
     },
     csv() {
       const label = (id: string) => versions.find((v) => v.id === id)?.label ?? id;
-      const rows: unknown[][] = [["id", "round", "page", "author", "createdAt", "updatedAt", "resolved", "text", "element", "snippet", "selector", "x", "y", "viewport", "assignees"]];
-      comments.forEach((c) => rows.push([c.id, label(c.version), c.page, c.author, c.createdAt, c.updatedAt ?? "", c.resolved ? "yes" : "no", c.text, c.tag ?? "", c.snippet ?? "", c.selector, c.x, c.y, c.vw && c.vh ? `${c.vw}x${c.vh}` : "", (c.assignees ?? []).join(", ")]));
+      const rows: unknown[][] = [["id", "round", "page", "author", "createdAt", "updatedAt", "resolved", "text", "element", "snippet", "selector", "x", "y", "viewport", "assignees", "replies"]];
+      comments.forEach((c) => rows.push([c.id, label(c.version), c.page, c.author, c.createdAt, c.updatedAt ?? "", c.resolved ? "yes" : "no", c.text, c.tag ?? "", c.snippet ?? "", c.selector, c.x, c.y, c.vw && c.vh ? `${c.vw}x${c.vh}` : "", (c.assignees ?? []).join(", "), (c.replies ?? []).map((r) => `${r.author}: ${r.text}`).join("\n")]));
       return rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
     },
     versions() {
@@ -234,6 +249,41 @@ export async function createCommentStore({ persistence, adminToken = "" }: Store
       await save();
       return pub(c, tokenHash, isAdmin(admin));
     },
+    /** Adds an answer under a note. Like resolving, anyone on the layer may reply; an @mention in it assigns the note, as it does in an edit. */
+    async reply(id: string, body: Record<string, unknown>, tokenHash: string | null) {
+      const c = comments.find((item) => item.id === id);
+      if (!c) return { error: "Not found.", status: 404 } as StoreError;
+      const author = str(body.author, 80);
+      const text = str(body.text, MAX_REPLY_LENGTH);
+      if (!tokenHash || !author || !text) return { error: "Missing or invalid fields.", status: 400 } as StoreError;
+      if ((c.replies ?? []).length >= MAX_REPLIES) return { error: `A note can have ${MAX_REPLIES} replies at most. Start a new note for what comes next.`, status: 409 } as StoreError;
+      c.replies = [...(c.replies ?? []), { id: crypto.randomUUID(), author, text, createdAt: new Date().toISOString(), updatedAt: null, owner: tokenHash }];
+      c.assignees = handleList(c.assignees, handlesIn(text));
+      await save();
+      return pub(c, tokenHash);
+    },
+    async editReply(id: string, replyId: string, body: Record<string, unknown>, tokenHash: string | null, admin: string | null) {
+      const c = comments.find((item) => item.id === id);
+      const r = c?.replies?.find((item) => item.id === replyId);
+      if (!c || !r) return { error: "Not found.", status: 404 } as StoreError;
+      if (!isAdmin(admin) && !(tokenHash && r.owner === tokenHash)) return { error: "Only the author can edit this reply.", status: 403 } as StoreError;
+      const text = str(body.text, MAX_REPLY_LENGTH);
+      if (!text) return { error: "Reply text is required.", status: 400 } as StoreError;
+      r.text = text;
+      r.updatedAt = new Date().toISOString();
+      c.assignees = handleList(c.assignees, handlesIn(text));
+      await save();
+      return pub(c, tokenHash, isAdmin(admin));
+    },
+    async removeReply(id: string, replyId: string, tokenHash: string | null, admin: string | null) {
+      const c = comments.find((item) => item.id === id);
+      const r = c?.replies?.find((item) => item.id === replyId);
+      if (!c || !r) return { error: "Not found.", status: 404 } as StoreError;
+      if (!isAdmin(admin) && !(tokenHash && r.owner === tokenHash)) return { error: "Only the author can delete this reply.", status: 403 } as StoreError;
+      c.replies = (c.replies ?? []).filter((item) => item.id !== replyId);
+      await save();
+      return pub(c, tokenHash, isAdmin(admin));
+    },
     /** Casts, switches, or withdraws a vote. One vote per person; up and down are exclusive. */
     async vote(id: string, vote: unknown, tokenHash: string | null) {
       const c = comments.find((item) => item.id === id);
@@ -276,7 +326,7 @@ const CORS = {
 
 /**
  * Routes, relative to `base` (the overlay's `data-api`):
- * GET/POST comments · PATCH/DELETE comments/:id · POST comments/:id/vote · GET comments.csv ·
+ * GET/POST comments · PATCH/DELETE comments/:id · POST comments/:id/vote · POST comments/:id/replies · PATCH/DELETE comments/:id/replies/:rid · GET comments.csv ·
  * GET/POST versions · PATCH versions/:id
  *
  * `getStore` is called per request so a runtime without a persistent process (a Worker) can
@@ -297,7 +347,7 @@ export function createHandler(getStore: () => CommentStore | Promise<CommentStor
     const tokenHash = rawToken ? await sha256(rawToken) : null;
     const admin = req.headers.get("x-comment-admin");
     const body = async () => ((await req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
-    const [head, id, action] = parts;
+    const [head, id, action, sub] = parts;
 
     if (head === "comments.csv" && req.method === "GET") {
       return new Response(store.csv(), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="comments.csv"', "Cache-Control": "no-cache", ...extra } });
@@ -319,6 +369,12 @@ export function createHandler(getStore: () => CommentStore | Promise<CommentStor
       if (req.method === "POST" && !id) {
         const r = await store.create(await body(), tokenHash);
         return isStoreError(r) ? json({ error: r.error }, r.status) : json(r, 201);
+      }
+      if (id && action === "replies") {
+        const done = (r: unknown) => (isStoreError(r) ? json({ error: r.error }, r.status) : json(r, req.method === "POST" ? 201 : 200));
+        if (req.method === "POST" && !sub) return done(await store.reply(id, await body(), tokenHash));
+        if (req.method === "PATCH" && sub) return done(await store.editReply(id, sub, await body(), tokenHash, admin));
+        if (req.method === "DELETE" && sub) return done(await store.removeReply(id, sub, tokenHash, admin));
       }
       if (req.method === "POST" && id && action === "vote") {
         const r = await store.vote(id, (await body()).vote, tokenHash);

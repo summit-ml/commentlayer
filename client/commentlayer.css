@@ -263,3 +263,30 @@ button.cl-chip-add:hover { color: var(--cl-fg); border-color: var(--cl-fg-soft);
 .cl-menu .cl-menu-note { padding: 8px 10px; font-size: 12px; line-height: 1.4; color: var(--cl-fg-soft); }
 /* text fields: one focus treatment in the theme color, instead of each browser's default ring */
 .cl-pop textarea:focus, .cl-assign-input:focus, .cl-name-form input:focus, .cl-theme-row input[type="text"]:focus { outline: 0; border-color: var(--cl-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cl-accent) 25%, transparent); }
+
+/* ── threads: replies under a note, closed until asked for ───────────── */
+.cl-pin-replies { position: absolute; top: -7px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--cl-fg); color: var(--cl-bg); border: 1.5px solid var(--cl-bg); font: 700 9.5px/13px var(--cl-font); text-align: center; pointer-events: none; }
+.cl-pin.cl-resolved .cl-pin-replies, .cl-pin.cl-old .cl-pin-replies { background: var(--cl-surface-muted); }
+.cl-thread { margin: -2px 0 6px; border-top: 1px solid var(--cl-surface-line); padding-top: 4px; }
+.cl-thread-toggle { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 0; cursor: pointer; font: 600 12.5px/1.4 var(--cl-font); color: var(--cl-surface-muted); transition: color 140ms; }
+.cl-thread-toggle:hover, .cl-thread-toggle:focus-visible { color: var(--cl-surface-fg); }
+.cl-thread-toggle:focus-visible { outline: 2px solid var(--cl-accent); outline-offset: 2px; border-radius: 4px; }
+.cl-thread-chev { flex: none; display: inline-block; width: 12px; height: 12px; position: relative; }
+.cl-thread-chev::before { content: ''; position: absolute; left: 2px; top: 2px; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 140ms; }
+.cl-thread.is-open .cl-thread-chev::before { transform: translate(0, -1px) rotate(45deg); }
+.cl-thread-last { margin-left: auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; }
+.cl-thread.is-open .cl-thread-last { display: none; }
+.cl-thread-body { display: grid; gap: 10px; padding: 6px 0 2px; }
+.cl-thread-list { display: grid; gap: 10px; max-height: 240px; overflow-y: auto; }
+.cl-thread-body[hidden] { display: none; }
+.cl-reply { padding-left: 10px; border-left: 2px solid var(--cl-surface-line); min-width: 0; }
+.cl-reply-meta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; color: var(--cl-surface-muted); }
+.cl-reply-meta b { color: var(--cl-surface-fg); font-weight: 600; }
+.cl-reply-tools { margin-left: auto; display: inline-flex; gap: 8px; }
+.cl-reply-btn { all: unset; cursor: pointer; font: 500 11.5px/1.4 var(--cl-font); color: var(--cl-surface-muted); }
+.cl-reply-btn:hover, .cl-reply-btn:focus-visible { color: var(--cl-surface-fg); text-decoration: underline; }
+.cl-reply-btn.cl-reply-del:hover, .cl-reply-btn.cl-reply-del:focus-visible { color: var(--cl-danger); }
+.cl-reply-text { margin: 2px 0 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.cl-reply .cl-field textarea, .cl-reply-new textarea { min-height: 52px; font-size: 13px; }
+.cl-reply-new .cl-actions { margin-top: 6px; }
+.cl-drawer .cl-item-replies { display: block; margin-top: 4px; font-size: 11.5px; color: var(--cl-fg-soft); }

@@ -125,8 +125,8 @@ test("a mention assigns the note; assignees can be set, filtered and exported", 
   assert.equal((await (await call(handle, "GET", "/comments")).json()).length, 3);
 
   const csv = await (await call(handle, "GET", "/comments.csv")).text();
-  assert.match(csv.split("\r\n")[0], /"viewport","assignees"$/);
-  assert.match(csv.split("\r\n")[2], /"jake, design"$/);
+  assert.match(csv.split("\r\n")[0], /"viewport","assignees","replies"$/);
+  assert.match(csv.split("\r\n")[2], /"jake, design",""$/);
 });
 
 test("anyone on the layer can reassign; editing adds new mentions but never unassigns", async () => {
@@ -172,4 +172,53 @@ test("the csv never hands a spreadsheet a formula", async () => {
   assert.ok(csv.includes(`"'+Mallory"`) && csv.includes(`"'-1 point"`));
   assert.ok(csv.includes(`"plain note"`) && csv.includes(`"0.5"`), "ordinary text and numbers are untouched");
   for (const cell of csv.split(/\r\n/).flatMap((row) => row.match(/"(?:[^"]|"")*"/g) ?? [])) assert.ok(!/^"[=+\-@]/.test(cell), cell);
+});
+
+test("replies: anyone can answer, only the author edits or deletes, and a mention assigns the note", async () => {
+  const handle = await boot();
+  const note = await (await call(handle, "POST", "/comments", { body: { page: "/", selector: "h1", x: 0.1, y: 0.1, author: "Ann", text: "Make this shorter @bob" }, token: "ann" })).json();
+  assert.deepEqual(note.replies, []);
+
+  const sent = await call(handle, "POST", `/comments/${note.id}/replies`, { body: { author: "Bob", text: "Done. @cara can you check?" }, token: "bob" });
+  assert.equal(sent.status, 201);
+  const after = await sent.json();
+  assert.equal(after.replies.length, 1);
+  assert.equal(after.replies[0].mine, true);
+  assert.equal(after.replies[0].owner, undefined, "owner tokens never leave the store");
+  assert.deepEqual(after.assignees, ["bob", "cara"]);
+
+  const asAnn = await (await call(handle, "GET", "/comments", { token: "ann" })).json();
+  assert.equal(asAnn[0].replies[0].mine, false);
+  assert.equal(asAnn[0].replies[0].author, "Bob");
+
+  const replyId = after.replies[0].id;
+  assert.equal((await call(handle, "PATCH", `/comments/${note.id}/replies/${replyId}`, { body: { text: "nope" }, token: "ann" })).status, 403);
+  assert.equal((await call(handle, "DELETE", `/comments/${note.id}/replies/${replyId}`, { token: "ann" })).status, 403);
+  const edited = await (await call(handle, "PATCH", `/comments/${note.id}/replies/${replyId}`, { body: { text: "Done." }, token: "bob" })).json();
+  assert.equal(edited.replies[0].text, "Done.");
+  assert.ok(edited.replies[0].updatedAt);
+  const byAdmin = await (await call(handle, "PATCH", `/comments/${note.id}/replies/${replyId}`, { body: { text: "Fixed by admin" }, token: "ann", admin: "admin" })).json();
+  assert.equal(byAdmin.replies[0].text, "Fixed by admin");
+
+  const csv = await (await call(handle, "GET", "/comments.csv")).text();
+  assert.match(csv, /"Bob: Fixed by admin"/);
+
+  const gone = await (await call(handle, "DELETE", `/comments/${note.id}/replies/${replyId}`, { token: "bob" })).json();
+  assert.deepEqual(gone.replies, []);
+  assert.equal((await call(handle, "DELETE", `/comments/${note.id}/replies/${replyId}`, { token: "bob" })).status, 404);
+});
+
+test("replies: need text, an author and a token; a thread has a limit; a deleted note takes its replies", async () => {
+  const handle = await boot();
+  const note = await (await call(handle, "POST", "/comments", { body: { page: "/", selector: "h1", x: 0.1, y: 0.1, author: "Ann", text: "Hi" }, token: "ann" })).json();
+  const url = `/comments/${note.id}/replies`;
+  assert.equal((await call(handle, "POST", url, { body: { author: "Bob", text: "  " }, token: "bob" })).status, 400);
+  assert.equal((await call(handle, "POST", url, { body: { text: "no author" }, token: "bob" })).status, 400);
+  assert.equal((await call(handle, "POST", url, { body: { author: "Bob", text: "no token" } })).status, 400);
+  assert.equal((await call(handle, "POST", url, { body: { author: "Bob", text: "x".repeat(2001) }, token: "bob" })).status, 400);
+  assert.equal((await call(handle, "POST", "/comments/missing/replies", { body: { author: "Bob", text: "hi" }, token: "bob" })).status, 404);
+  for (let i = 0; i < 40; i++) assert.equal((await call(handle, "POST", url, { body: { author: "Bob", text: `reply ${i}` }, token: "bob" })).status, 201);
+  assert.equal((await call(handle, "POST", url, { body: { author: "Bob", text: "one too many" }, token: "bob" })).status, 409);
+  assert.equal((await call(handle, "DELETE", `/comments/${note.id}`, { token: "ann" })).status, 204);
+  assert.deepEqual(await (await call(handle, "GET", "/comments")).json(), []);
 });
