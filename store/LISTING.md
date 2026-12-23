@@ -31,6 +31,7 @@ What you get
 • Assign a note by typing @name. Everyone sees their own notes first, and you get a link to send each person
 • Optional Slack app: assignments post to a channel with a Resolve button, the person assigned gets a message, and /commentlayer lists your open notes
 • A plain list of the notes for people who can't install an extension
+• Reply in a thread under any note, and fold it away when you don't need it
 • Resolve, vote, edit, and delete notes
 • Export everything as CSV or JSON, or copy a round as text to paste into an AI assistant or a ticket
 • Works on any site, including staging and localhost

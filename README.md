@@ -22,8 +22,9 @@ are on the page. Hovering (or tapping) grows a panel out of it: a switch to turn
 the page's notes with jump links, and a footer with the full drawer, export, theme, and the
 review round. With a mouse, clicking the pill itself turns commenting on and off. Reviewers
 enter a name once (no account), then click anything on the page to drop a numbered pin and
-leave a note. Anyone can resolve a note or vote it up or down; only its author can edit or
-delete it, tracked by a random token in their browser. Comments are grouped into review rounds;
+leave a note. Anyone can resolve a note, vote it up or down, or reply to it in a thread that stays
+folded until it is opened; only an author can edit or delete their own note or reply, tracked by a
+random token in their browser. Comments are grouped into review rounds;
 an admin can start or rename rounds and edit or delete any note, and older rounds are viewable
 read-only.
 
@@ -269,10 +270,10 @@ or a promise of one. A promise resolving to `null` means "not on this page".
 ## API
 
 Relative to the base: `GET/POST comments`, `PATCH/DELETE comments/:id`,
-`POST comments/:id/vote`, `GET comments.csv`, `GET/POST versions`, `PATCH versions/:id`. A
+`POST comments/:id/vote`, `POST comments/:id/replies`, `PATCH/DELETE comments/:id/replies/:replyId`, `GET comments.csv`, `GET/POST versions`, `PATCH versions/:id`. A
 comment carries `assignees`, a list of lowercase handles: `POST comments` takes them from
 `@handle` in the text (and from an `assignees` list if one is sent), `PATCH comments/:id` with
-`assignees` replaces them, and `GET comments?assignee=jake` filters by one. Owner
+`assignees` replaces them, and `GET comments?assignee=jake` filters by one. A comment also carries `replies`, its thread oldest first; `POST comments/:id/replies` with `{ author, text }` adds one (an `@handle` in it assigns the note), and a reply's author or the admin can edit or delete it. A note holds 40 replies of 2,000 characters at most. Owner
 identity is the `X-Comment-Token` header, hashed before storage. Admin actions need
 `X-Comment-Admin`: the overlay asks for the token the first time an admin action is tried, or
 picks it up from a visit to any page at `#cl-admin=<token>`. On the Worker's hosted layers every
