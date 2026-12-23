@@ -1063,8 +1063,12 @@ function init(cfg) {
     history[k] = function () { const r = orig.apply(this, arguments); queueMicrotask(onNavigate); return r; };
   });
   window.addEventListener('popstate', onNavigate);
+  // The patches above only see pushState calls made in this script's own JavaScript world. In the browser extension that is an
+  // isolated world, so a single-page app changing the address itself goes unseen. The Navigation API reports it from any world.
+  if (window.navigation && window.navigation.addEventListener) window.navigation.addEventListener('currententrychange', onNavigate);
   // Quiet poll so teammates' pins show up without a reload. Skipped while something is being edited.
   setInterval(() => {
+    onNavigate(); // for browsers without the Navigation API
     if (document.hidden || activePop || themeOpen || drawer || openMenu) return;
     if (bar.contains(document.activeElement)) return;
     refresh();
