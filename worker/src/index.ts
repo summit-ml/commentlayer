@@ -1,5 +1,5 @@
 import { createCommentStore, createHandler, normalizeHandle, sha256, type Persistence, type StoreData } from "../../src/core.ts";
-import { helpText, feedbackMessage, isSlackWebhook, assignedMessage, joinChannel, settledLine, authorizeUrl, clip, directMessage, exchangeCode, layersMessage, linkedText, noteLink, whoMessage, mineMessage, pageUrl, postMessage, postWebhook, readState, respond, resultPage, roundMessage, settledMessage, updateMessage, welcomeMessage, signState, slackReady, slackText, tokenDead, verifySlackRequest, type Install, type Message, type SlackEnv } from "./slack.ts";
+import { helpText, feedbackMessage, milestoneMessage, isSlackWebhook, assignedMessage, joinChannel, settledLine, authorizeUrl, clip, directMessage, exchangeCode, layersMessage, linkedText, noteLink, whoMessage, mineMessage, pageUrl, postMessage, postWebhook, readState, respond, resultPage, roundMessage, settledMessage, updateMessage, welcomeMessage, signState, slackReady, slackText, tokenDead, verifySlackRequest, type Install, type Message, type SlackEnv } from "./slack.ts";
 
 /**
  * CommentLayer on Cloudflare Workers.
@@ -42,7 +42,7 @@ type LayerSlack = { layerId: string; teamId: string; teamName: string; channel: 
 /** Where the bot's messages about a note are, so they can be rewritten when the note is resolved or reopened. */
 type Refs = Record<string, { channel: string; ts: string }[]>;
 /** One Slack workspace: its bot token, the layers connected to it, and which person each handle is. */
-type TeamRecord = { teamId: string; teamName: string; token: string; botUserId: string; layers: Record<string, { name: string }>; people: Record<string, string>; asked?: string[] };
+type TeamRecord = { teamId: string; teamName: string; token: string; botUserId: string; layers: Record<string, { name: string }>; people: Record<string, string>; asked?: string[]; counted?: boolean };
 
 const DAY = 86_400;
 const ID = /^[A-Za-z0-9_-]{6,40}$/;
@@ -72,13 +72,17 @@ const FEEDBACK_LIMIT = 30;
 const FEEDBACK = "feedback:all";
 const feedbackOn = (env: Env) => isSlackWebhook(env.FEEDBACK_WEBHOOK ?? "");
 const HOUR = 3_600_000;
+// The list of connected workspace IDs, kept only to count them. The operator is told once, through the feedback
+// webhook, when the count reaches TALLY_AT: the number of workspaces Slack asks for before an app can be listed.
+const TALLY = "slack-tally:all";
+const TALLY_AT = 10;
 const teamName = (teamId: string) => `slack-team:${teamId}`;
 
 /**
  * Calls an object with one of the operations only this Worker uses ("team" on a workspace, "slack" on
  * a layer). Requests from outside can never reach these: the routes below choose every operation.
  */
-async function inner<T = Record<string, any>>(env: Env, name: string, op: "team" | "slack" | "feedback", body: Record<string, unknown>): Promise<T> {
+async function inner<T = Record<string, any>>(env: Env, name: string, op: "team" | "slack" | "feedback" | "tally", body: Record<string, unknown>): Promise<T> {
   const res = await env.LAYERS.get(env.LAYERS.idFromName(name)).fetch(new Request(`https://layer/${op}/${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   return (await res.json()) as T;
 }
@@ -344,6 +348,7 @@ export class Layer {
       return createHandler(() => createCommentStore({ persistence, adminToken: this.env.ADMIN_TOKEN }), { base: `/single/${id}`, cors: true })(req);
     }
     if (op === "feedback") return json({ ok: await this.allow(FEEDBACK_LIMIT) });
+    if (op === "tally") return this.tally(((await req.json().catch(() => ({}))) ?? {}) as Record<string, any>);
     if (op === "team") return this.team(((await req.json().catch(() => ({}))) ?? {}) as Record<string, any>);
 
     const save = async (rec: LayerRecord) => {
@@ -601,14 +606,22 @@ export class Layer {
     let team = (await storage.get<TeamRecord>("team")) ?? null;
     if (body.do === "install") {
       const install = body.install as Install;
-      team = { teamId: install.teamId, teamName: install.teamName, token: install.token, botUserId: install.botUserId, layers: { ...(team?.layers ?? {}), [String(body.layerId)]: { name: String(body.layerName || "") } }, people: team?.people ?? {}, asked: team?.asked ?? [] };
+      team = { teamId: install.teamId, teamName: install.teamName, token: install.token, botUserId: install.botUserId, layers: { ...(team?.layers ?? {}), [String(body.layerId)]: { name: String(body.layerName || "") } }, people: team?.people ?? {}, asked: team?.asked ?? [], counted: true };
       await storage.put("team", team);
+      await this.count("add", team.teamId);
       return json({ ok: true });
+    }
+    // A workspace connected before the count existed joins it the first time someone there uses a command.
+    if (team && !team.counted) {
+      team.counted = true;
+      await storage.put("team", team);
+      await this.count("add", team.teamId);
     }
     if (body.do === "get") return json({ exists: !!team, teamName: team?.teamName ?? "", layers: team?.layers ?? {}, people: team?.people ?? {} });
     if (!team) return json({ error: "This workspace isn't connected to CommentLayer.", layers: [] });
     if (body.do === "uninstall") {
       await storage.deleteAll();
+      await this.count("remove", team.teamId);
       return json({ layers: Object.keys(team.layers) });
     }
     if (body.do === "detach") {
@@ -661,6 +674,28 @@ export class Layer {
       return json({ ok: true });
     }
     return json({ error: "Not found." }, 404);
+  }
+
+  /** Adds this workspace to the count of connected ones, or takes it out. The count is never worth failing an install over. */
+  async count(what: "add" | "remove", teamId: string) {
+    await inner(this.env, TALLY, "tally", { do: what, teamId }).catch(() => {});
+  }
+
+  /** The count of connected workspaces. Reached only through `inner`. Tells the operator once when it reaches TALLY_AT. */
+  async tally(body: Record<string, any>): Promise<Response> {
+    const { storage } = this.state;
+    const teamId = String(body.teamId || "");
+    let teams = (await storage.get<string[]>("teams")) ?? [];
+    if (SLACK_ID.test(teamId)) {
+      teams = teams.filter((t) => t !== teamId);
+      if (body.do === "add") teams.push(teamId);
+      await storage.put("teams", teams);
+    }
+    if (teams.length >= TALLY_AT && feedbackOn(this.env) && !(await storage.get<boolean>("told"))) {
+      const failed = await postWebhook(this.env.FEEDBACK_WEBHOOK!, milestoneMessage(teams.length));
+      if (!failed) await storage.put("told", true);
+    }
+    return json({ count: teams.length });
   }
 
   /** Counts a Slack message against the layer's hourly allowance; false when it is used up. */

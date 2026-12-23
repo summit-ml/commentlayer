@@ -304,6 +304,13 @@ export function feedbackMessage(f: { message: string; email: string; from: strin
   const body = `> ${slackText(f.message).replace(/\n/g, "\n> ")}`;
   return { text: clip(`CommentLayer feedback\n${body}\n${tail}`, TEXT_MAX), blocks: [section(`:speech_balloon: *CommentLayer feedback*\n${body}`), context(tail)] };
 }
+/** Sent once to whoever runs this server, when enough workspaces are connected to ask Slack for a Marketplace listing. */
+export function milestoneMessage(count: number): Message {
+  const body = `CommentLayer is now connected to ${count} Slack workspaces. Slack lists an app once it has 10 active workspaces and 20 monthly active users, and its own counts can lag by a few days.`;
+  const next = "Next: open the app's settings at api.slack.com/apps, go to Submit to Slack Marketplace, and run the automated checks again.";
+  return { text: clip(`${body}
+${next}`, TEXT_MAX), blocks: [section(`:tada: *${body}*`), context(next)] };
+}
 /** Only Slack's own webhook addresses are ever posted to. */
 export const isSlackWebhook = (url: string) => /^https:\/\/hooks\.slack(-gov)?\.com\/services\/[A-Za-z0-9/_-]+$/.test(url);
 

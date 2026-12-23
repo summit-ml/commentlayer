@@ -965,3 +965,44 @@ test("feedback: the form's endpoint posts to the operator's Slack, keeps nothing
     assert.equal((await call("PUT", "/api/feedback")).status, 404);
   });
 });
+
+test("workspace count: the operator is told once when ten workspaces are connected, and an uninstall is taken out of the count", async () => {
+  const HOOK = "https://hooks.slack.com/services/T0OPS/B0OPS/feedbacksecret";
+  const { call, objects, fromSlack, command } = boot({ ...CLIENT, FEEDBACK_WEBHOOK: HOOK });
+  await withSlack(async (slack) => {
+    const told = () => slack.hooks.filter((h) => h.url === HOOK);
+    const teams = () => objects.get("slack-tally:all")?.storage.map.get("teams") ?? [];
+    const connect = async (id) => {
+      slack.grant = { ...slack.grant, team: { id, name: id } };
+      await install(call, await mint(call));
+    };
+    for (let i = 1; i <= 9; i++) await connect(`T0TEAM${i}`);
+    await connect("T0TEAM9"); // the same workspace again, on another layer
+    assert.equal(teams().length, 9);
+    assert.equal(told().length, 0);
+    // one leaves: the count goes down
+    await fromSlack("/slack/events", JSON.stringify({ type: "event_callback", team_id: "T0TEAM1", event: { type: "app_uninstalled" } }), { type: "application/json" });
+    assert.equal(teams().length, 8);
+    await connect("T0TEAMA");
+    assert.equal(told().length, 0);
+    await connect("T0TEAMB");
+    assert.equal(teams().length, 10);
+    assert.equal(told().length, 1);
+    assert.match(told()[0].text, /connected to 10 Slack workspaces/);
+    await connect("T0TEAMC");
+    assert.equal(told().length, 1, "said once");
+    // a workspace connected before the count existed joins it on its first command
+    const old = objects.get("slack-team:T0TEAM2").storage.map;
+    old.set("team", { ...old.get("team"), counted: undefined });
+    objects.get("slack-tally:all").storage.map.set("teams", teams().filter((t) => t !== "T0TEAM2"));
+    await command("help", { team: "T0TEAM2" });
+    assert.ok(teams().includes("T0TEAM2"));
+  });
+  // no webhook: counted all the same, nothing sent
+  const quiet = boot();
+  await withSlack(async (slack) => {
+    await install(quiet.call, await mint(quiet.call));
+    assert.deepEqual(quiet.objects.get("slack-tally:all").storage.map.get("teams"), ["T0ACME"]);
+    assert.doesNotMatch(JSON.stringify(slack.hooks), /Slack workspaces/);
+  });
+});
