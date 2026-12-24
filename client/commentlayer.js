@@ -11,7 +11,7 @@ function init(cfg) {
   // stays out, so a tag that ships to production by mistake does nothing. "*.example.com" matches subdomains.
   const hosts = String((script && script.dataset.hosts) || cfg.hosts || '').toLowerCase().split(',').map(h => h.trim()).filter(Boolean);
   if (hosts.length && !hosts.some(h => h === location.hostname || h === location.host || (h.startsWith('*.') && location.hostname.endsWith(h.slice(1))))) return;
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const ABOUT_URL = 'https://summitml.com/products/open-source#commentlayer';
   const REPO_URL = 'https://github.com/summit-ml/commentlayer';
   const BASE = (scriptApi || cfg.api || '/api/commentlayer').replace(/\/$/, '');
@@ -160,12 +160,12 @@ function init(cfg) {
   // ── holidays: the status dot becomes a small icon on the day ──────────────────
   const HOLIDAY_ICONS = {
     halloween: '<path d="M11 3h2v4h-2z"/><path d="M8 7c-3.3 0-6 3.1-6 7s2.7 7 6 7c1.5 0 2.9-.5 4-1.4 1.1.9 2.5 1.4 4 1.4 3.3 0 6-3.1 6-7s-2.7-7-6-7c-1.5 0-2.9.5-4 1.4C10.9 7.5 9.5 7 8 7z"/><path d="M9.2 8.6c-1.1 2.2-1.1 8.6 0 10.8M14.8 8.6c1.1 2.2 1.1 8.6 0 10.8" stroke="var(--cl-bg)" stroke-width="1.3" fill="none" stroke-linecap="round"/>',
-    valentines: '<path d="M12 21s-7.5-4.6-9.6-9.3C1 8.6 3.2 5 6.6 5c2 0 3.6 1 4.4 2.4C11.8 6 13.4 5 15.4 5c3.4 0 5.6 3.6 4.2 6.7C19.5 16.4 12 21 12 21z"/>',
-    stpatricks: '<circle cx="12" cy="7" r="3.6"/><circle cx="7.2" cy="12.2" r="3.6"/><circle cx="16.8" cy="12.2" r="3.6"/><path d="M11 14h2l.6 7h-3.2z"/>',
+    valentines: '<path d="M12 22s-8.4-5.2-10.8-10.4C-.3 8.1 2.1 4 6 4c2.2 0 4 1.1 5 2.7C12 5.1 13.8 4 16 4c3.9 0 6.3 4.1 4.7 7.6C20.4 16.8 12 22 12 22z"/>',
+    stpatricks: '<circle cx="12" cy="6.8" r="4.3"/><circle cx="6.6" cy="12.6" r="4.3"/><circle cx="17.4" cy="12.6" r="4.3"/><path d="M10.9 14h2.2l.8 8h-3.8z"/>',
     july4: '<path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.7 7-6.3-3.8L5.7 21l1.7-7L2 9.2l7.1-.6z"/>',
     thanksgiving: '<path d="M3 14.5a9 9 0 0 1 18 0z"/><circle cx="3.8" cy="10.7" r="2.5"/><circle cx="7.2" cy="6.9" r="2.5"/><circle cx="12" cy="5.5" r="2.5"/><circle cx="16.8" cy="6.9" r="2.5"/><circle cx="20.2" cy="10.7" r="2.5"/><path d="M9.8 12.5L4.9 8.1M11.2 11.6L9.4 5.4M12.8 11.6l1.8-6.2M14.2 12.5l4.9-4.4" stroke="var(--cl-bg)" stroke-width="1.8" fill="none" stroke-linecap="round"/><ellipse cx="12.8" cy="17.3" rx="5.4" ry="4.2"/><circle cx="5.4" cy="14.6" r="2.5"/><path d="M3.2 13.8l-2.6 1 2.6 1z"/>',
-    christmas: '<path d="M12 2l4.5 6.5h-2.6l3.8 5h-2.5l3.8 5.5H5l3.8-5.5H6.3l3.8-5H7.5z"/><path d="M10.5 19h3v3h-3z"/>',
-    newyear: '<path d="M12 1.5l2.2 7.3 7.3 2.2-7.3 2.2L12 20.5l-2.2-7.3-7.3-2.2 7.3-2.2z"/>'
+    christmas: '<path d="M12 2l5 6h-2.2l4.2 5h-2.4l4.9 6h-19l4.9-6H5l4.2-5H7z"/><path d="M10.3 19h3.4v3h-3.4z"/>',
+    newyear: '<path d="M12 1.5l3.2 7.3 7.3 3.2-7.3 3.2-3.2 7.3-3.2-7.3L1.5 12l7.3-3.2z"/>'
   };
   const nthWeekday = (year, month, weekday, n) => { const d = new Date(year, month, 1); const offset = (weekday - d.getDay() + 7) % 7; return 1 + offset + (n - 1) * 7; };
   // Each holiday shows the day before, the day of, and the day after.
